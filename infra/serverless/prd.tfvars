@@ -2,11 +2,20 @@ project_id = "huiledecloud-cloudnative-prd"
 region     = "europe-west9"
 env        = "prd"
 
-# discord_client_id: id of the prd Discord application, once it exists.
+# One Discord application for dev and prd (#161): same client id, same guild
+# (1562767359822004274). It has a single Interactions Endpoint URL, so the
+# slash commands reach one environment at a time: prd for the defense.
+# auth-discord and discord-proxy need a version of discord-oauth-client-secret
+# and discord-public-key (added by hand, infra/access keeps them on a destroy).
+discord_client_id = "1562814087900037260"
+auth_discord_redirect_uris = [
+  "https://136-82-217-178.sslip.io/",
+]
+discord_proxy_enabled = true
 
 # Command worker (#64): who may run /admin and /snapshot (empty: nobody).
-# discord_admin_role_ids = ["<role id>"]
-# discord_admin_user_ids = ["<user id>"]
+# Role "Orga" of the guild.
+discord_admin_role_ids = ["1563178188278866074"]
 
 # Alerting (#75): production thresholds (defaults of alerting.tf, written here
 # so that they are reviewed with the environment). Emails: TF_VAR_alert_emails.
