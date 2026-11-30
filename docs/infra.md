@@ -50,6 +50,7 @@ public access prevention, object versioning). It is the only resource outside th
 | Node pool `runners` | `e2-standard-4` Spot, **autoscaling 1 → 3 nodes**, shielded nodes, `GKE_METADATA`, dedicated node service account | node autoscaling is what the subject asks for (not only pod scaling); Spot divides the cost; 3 nodes is the cost ceiling |
 | Cloud NAT + router | auto-allocated IP, runners subnet only, error logging | private nodes reach GitHub and the Google APIs outbound; nothing can come in |
 | ARC (Helm, by Terraform) | `gha-runner-scale-set-controller` in `arc-systems`, scale sets `huiledecloud-prd-runners` (PR jobs, 0 → 4 ephemeral runners) and `huiledecloud-prd-runners-trusted` (jobs holding credentials, 0 → 2, own tainted node pool from 0 node) in `arc-runners`, LimitRange, NetworkPolicies (egress to the Internet only, ingress denied) | one pod per job, deleted when the job ends: no state or credential shared between jobs |
+| Monitoring (prd only, #72) | managed Prometheus on the cluster, PodMonitoring of the ARC controller and listeners (`gha_*`, only the charted series), log-based metrics of the autoscaler decisions, dashboard "CI runners · cluster and node autoscaling" (`cluster_dashboard_url` output) | shows the runner jobs, the runner pods, then the nodes rising and falling: the proof of node autoscaling. Choice and demo in [`observability.md`](observability.md#cluster-and-runners-dashboard-72) |
 
 The cluster only exists in prd (`runners_enabled = true` in `prd.tfvars`, since #55): its two scale sets serve the
 CI of both environments, and the destroy and re-apply cycles of dev never take the CI down.
@@ -69,6 +70,7 @@ CI of both environments, and the destroy and re-apply cycles of dev never take t
 | `deploy-env` (reusable) | called by `deploy` | `terraform apply` foundation then serverless, registers the slash commands, smoke tests (`app_url`, gateway `/health`) | `gha-deploy` of the Environment |
 | `destroy` | manual (`env`, `confirm = destroy-<env>`) | destroys serverless then foundation; since #134, also removes the buckets Cloud Functions creates outside Terraform and fails if anything billable is left (`scripts/check-leftovers.sh`) | `gha-deploy` of the Environment |
 | `architecture` | after a prd deploy, or manual | reads the deployed state (names and types only), asks a model to group them, renders the diagram with d2 and opens a PR to `dev` | `gha-deploy` (read), then no cloud credential |
+| `runners-load` | manual (`jobs`, `minutes`) | N parallel jobs that each hold a PR runner: the autoscaling demo of the cluster dashboard (#72) | none |
 | `wif-isolation` | manual | proves a `dev` job gets the dev deploy account and is refused both prd accounts | WIF only |
 
 GitFlow: short-lived `feature/*` branches (ruleset `branch name`), PR with review into `dev`, squash merge only, then
