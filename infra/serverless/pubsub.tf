@@ -23,6 +23,8 @@ module "pubsub" {
     "snapshot.requested" = [module.command_worker.service_account_email]
     # Cloud Storage publishes the object-finalized events of the snapshots bucket.
     "snapshot.ready" = [data.google_storage_project_service_account.this.email_address]
+    # monitoring.alert: Cloud Monitoring's service agent, bound in alerting.tf
+    # (it only exists once the first Pub/Sub notification channel is created).
   }
   push = {
     "snapshot.requested" = {
@@ -46,6 +48,10 @@ module "pubsub" {
     "pixel.processed" = {
       endpoint        = module.tile_renderer.uri
       service_account = google_service_account.tile_renderer_push.email
+    }
+    "monitoring.alert" = {
+      endpoint        = module.alert_notifier.uri
+      service_account = google_service_account.alert_push.email
     }
   }
 

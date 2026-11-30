@@ -28,3 +28,13 @@ firebase_api_key                   = "AIzaSyD14dgecoCySkrf8CdW0mqLB6LdTw51Lnc"
 # (Server Settings > Roles > Copy Role ID) and/or user ids.
 # discord_admin_role_ids = ["<role id>"]
 # discord_admin_user_ids = ["<user id>"]
+
+# Alerting (#75): low thresholds on dev, so that each alert can be triggered on
+# purpose (docs/observability.md, "Alerting"). Every other threshold keeps the
+# default of variable "alert_thresholds" (alerting.tf). Emails: TF_VAR_alert_emails.
+alert_thresholds = {
+  function_errors        = 3
+  queue_oldest_unacked_s = 120
+  function_throttled     = 1
+  saturation_duration_s  = 300
+}
