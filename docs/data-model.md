@@ -55,7 +55,7 @@ Alternative : 512x512 (4 fois moins de listeners, rasters plus lourds). À valid
 Pour chaque tuile visible, le front :
 
 1. télécharge le raster et lit sa version `v` (chunk `Tile-Version` du PNG, le `t` du pixel le plus récent qu'il contient) ;
-2. ouvre un listener Firestore `pixels where tile == "tx_ty" and t > v orderBy t limit 65536`.
+2. ouvre un listener Firestore `pixels where tile == "tx_ty" and t > v orderBy t limit 10000`.
 
 Le premier résultat ne contient que les pixels plus récents que le raster, puis chaque écriture arrive en **delta** (temps
 réel, sans polling, C07 §3.3). Aucun pixel n'est perdu entre le raster et l'abonnement, puisque l'abonnement part de la
@@ -63,9 +63,12 @@ version exacte du raster.
 
 - **Index composite `(tile ASC, t ASC)`** : une égalité sur `tile` plus une inégalité sur `t` l'exige. Il est créé par
   Terraform (`google_firestore_index`), pas à la main depuis le lien d'erreur de la console.
-- **`limit(65536)`** : une tuile contient au plus `256 x 256 = 65 536` pixels, donc la requête d'une tuile n'atteint
-  jamais cette limite. Les règles refusent toute requête sans limite ou au-delà : quelqu'un qui interrogerait toute la
-  collection ne pourrait pas lire (et nous faire payer) plus de 65 536 documents par requête.
+- **`limit(10000)`** : c'est la plus grande limite que Firestore accepte sur ces requêtes (l'émulateur ne la vérifie
+  pas : avec `65536`, toutes les écoutes de tuiles échouaient en production, #178). Une tuile peut contenir
+  `256 x 256 = 65 536` pixels : quand un résultat est plein, les pixels plus récents sont hors de la fenêtre, donc le
+  front réécoute à partir du `t` le plus récent reçu (`t >= dernier`, un pixel de la même milliseconde arrive deux fois,
+  sans effet). Les règles refusent toute requête sans limite ou au-delà de 10 000 : quelqu'un qui interrogerait toute la
+  collection ne pourrait pas lire (et nous faire payer) plus de 10 000 documents par requête.
 - **Pas d'index simple sur `pixels.t`** : `t` ne fait que croître. Un index sur une valeur croissante envoie toutes les
   écritures au même endroit, ce qui plafonne la collection vers 500 écritures/s. Aucune requête n'utilise `t` seul,
   l'index est donc désactivé (`google_firestore_field`) ; l'index composite, lui, commence par `tile` et répartit la charge.
@@ -163,7 +166,7 @@ critère « quelques secondes » non tenu).
 | | Navigateur (règles Firestore) | Workers et fonctions (IAM) |
 |---|---|---|
 | Écriture | **toujours refusée** | `roles/datastore.user` (niveau projet, déjà dans `DEPLOY_GRANTABLE_ROLES`) |
-| `pixels` | lecture si connecté, requêtes avec `limit <= 65536` | lecture/écriture selon le rôle |
+| `pixels` | lecture si connecté, requêtes avec `limit <= 10000` | lecture/écriture selon le rôle |
 | `session/state` | lecture si connecté | |
 | `users/{uid}`, `userEvents` | son propre document seulement | |
 | `processedBatches`, autres | rien | |

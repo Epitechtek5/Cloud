@@ -104,10 +104,12 @@ complet (découpage, deltas, rasters, cache) est dans [data-model.md](data-model
 Pour chaque tuile visible, le front :
 
 1. télécharge le raster et lit sa version `v` (chunk `Tile-Version` du PNG) ;
-2. ouvre `pixels.where("tile","==","tx_ty").where("t",">", v).orderBy("t").limit(65536)`.
+2. ouvre `pixels.where("tile","==","tx_ty").where("t",">", v).orderBy("t").limit(10000)`.
 
-La **limite est obligatoire** : les règles refusent toute requête sur `pixels` sans `limit` ou avec plus de 65 536 (la taille
-d'une tuile, donc jamais atteinte par une requête de tuile). Elle plafonne ce qu'une requête abusive peut lire et facturer.
+La **limite est obligatoire** : les règles refusent toute requête sur `pixels` sans `limit` ou avec plus de 10 000, la plus
+grande limite que Firestore accepte sur ces requêtes (l'émulateur ne la vérifie pas). Elle plafonne ce qu'une requête abusive
+peut lire et facturer. Une tuile pouvant contenir 65 536 pixels, un résultat plein est paginé : le front réécoute avec
+`t >= ` le `t` le plus récent reçu (un pixel de la même milliseconde arrive deux fois, sans effet).
 
 Le premier snapshot contient seulement ce qui est plus récent que le raster, puis chaque changement arrive en delta : **pas de
 polling, aucun pixel perdu entre le raster et l'abonnement**. L'effacement (`/admin clear`) vide toute la grille : ce n'est **pas** un delta par pixel
@@ -149,7 +151,7 @@ Déployées par Terraform depuis [`infra/serverless/firestore.rules`](../infra/s
 
 - toute écriture est refusée, partout ;
 - « connecté » = custom token de `POST /auth/discord` (`sign_in_provider == "custom"`) ; les autres méthodes Firebase sont refusées ;
-- `pixels` : `get` si connecté, `list` si connecté **et** `limit <= 65536` ;
+- `pixels` : `get` si connecté, `list` si connecté **et** `limit <= 10000` ;
 - `session/state` : lecture si connecté (seul ce document) ;
 - `users/{uid}` et `userEvents` : uniquement ses propres documents (la requête doit filtrer sur `uid == moi`) ;
 - tout le reste (`processedBatches`, ...) : refusé.

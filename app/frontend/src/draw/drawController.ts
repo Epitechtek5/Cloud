@@ -27,8 +27,6 @@ export interface Quota {
 export type Notice = { level: 'info' | 'error'; text: string };
 
 export interface DrawOptions {
-  /** Coalesce a brush stroke into few requests (debounce, not polling). */
-  flushMs?: number;
   /** Drop an optimistic pixel if neither an echo nor a rejection came back. */
   ackTimeoutMs?: number;
   newBatchId?: () => string;
@@ -62,9 +60,7 @@ export class DrawController {
   /** A batch went out while the quota was unknown: the next one waits for the server's answer (quota or rejection). */
   private probing = false;
   private lastNotice = new Map<string, number>();
-  private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private unsubscribers: Unsubscribe[] = [];
-  private flushMs: number;
   private ackTimeoutMs: number;
   private newBatchId: () => string;
 
@@ -74,7 +70,6 @@ export class DrawController {
     private hooks: { onChange(): void; onNotice(n: Notice): void },
     opts: DrawOptions = {},
   ) {
-    this.flushMs = opts.flushMs ?? 100;
     this.ackTimeoutMs = opts.ackTimeoutMs ?? 15_000;
     this.newBatchId = opts.newBatchId ?? (() => crypto.randomUUID());
     this.unsubscribers.push(
@@ -83,7 +78,10 @@ export class DrawController {
     );
   }
 
-  /** Optimistically paints pixels and queues them for sending. */
+  /**
+   * Optimistically paints pixels and queues them. Nothing is sent until flush(): the canvas calls it when the stroke
+   * ends (pointer released or cancelled), so a whole stroke goes out at once instead of a request every few ms.
+   */
   paint(pixels: DrawPixel[]): void {
     if (this.paused) {
       this.throttledNotice('paused', 'Drawing is paused by an admin.');
@@ -108,21 +106,17 @@ export class DrawController {
       added = true;
     }
     if (overQuota) this.throttledNotice('rate_limited', this.rateLimitText());
-    if (!added) return;
-    this.hooks.onChange();
-    this.flushTimer ??= setTimeout(() => this.flush(), this.flushMs);
+    if (added) this.hooks.onChange();
   }
 
   /**
-   * Sends everything queued now (also called when a stroke ends), within the known quota. Pixels past it are
+   * Sends everything queued (called when a stroke ends, and after a single-pixel paint), within the known quota. Pixels past it are
    * dropped at once instead of being sent to be rejected: each rejected batch would still cross the gateway,
    * the queue and the worker, and a burst of them from one user makes the worker's quota transactions conflict.
    * The local count is a guess until the server's next quota event, which replaces it; the server still rejects
    * anything over the limit, so this only saves requests and never grants more.
    */
   flush(): void {
-    clearTimeout(this.flushTimer);
-    this.flushTimer = undefined;
     let queued = [...this.queue.values()];
     this.queue.clear();
     if (this.quota && queued.length > this.quota.remaining) {
@@ -170,12 +164,14 @@ export class DrawController {
     this.pump();
   }
 
-  /** Drops the batches not sent yet (pause, logout): their optimistic pixels go with them. */
-  private dropOutbox(): void {
+  /** Drops the pixels not sent yet, queued by the current stroke or waiting in the outbox (pause): their optimistic pixels go with them. */
+  private dropUnsent(): void {
     clearTimeout(this.pumpTimer);
     this.pumpTimer = undefined;
     let removed = false;
-    for (const batch of this.outbox.splice(0)) {
+    const queued = [...this.queue.values()];
+    this.queue.clear();
+    for (const batch of [queued, ...this.outbox.splice(0)]) {
       for (const p of batch) {
         if (this.pending.get(key(p.x, p.y)) === p) {
           this.pending.delete(key(p.x, p.y));
@@ -192,7 +188,6 @@ export class DrawController {
   }
 
   dispose(): void {
-    clearTimeout(this.flushTimer);
     clearTimeout(this.pumpTimer);
     this.unsubscribers.forEach((u) => u());
   }
@@ -238,7 +233,7 @@ export class DrawController {
   private onSession(s: SessionState): void {
     if (s.paused === this.paused) return;
     this.paused = s.paused;
-    if (s.paused) this.dropOutbox(); // the worker would reject them all
+    if (s.paused) this.dropUnsent(); // the worker would reject them all
     this.hooks.onNotice({ level: 'info', text: s.paused ? 'Drawing paused by an admin.' : 'Drawing resumed.' });
     this.hooks.onChange();
   }
