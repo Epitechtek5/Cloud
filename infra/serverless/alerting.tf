@@ -57,7 +57,7 @@ locals {
     functions = join(", ", [for f in local.app_functions : "\"${f}\""])
     proxies   = join(", ", ["\"${module.draw_proxy.service_name}\"", "\"discord-proxy\""])
     # Only the subscriptions a worker consumes: a pull one without a consumer
-    # yet (pixel.processed) would keep the alert open.
+    # would keep the alert open.
     subs = join(", ", [for c in module.pubsub.push_channels : "\"${c}.sub\""])
     dlqs = join(", ", [for c in keys(module.pubsub.dlq_subscriptions) : "\"${c}.dlq.sub\""])
   }

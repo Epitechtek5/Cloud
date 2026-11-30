@@ -43,6 +43,12 @@ module "pubsub" {
       endpoint        = module.command_worker.uri
       service_account = google_service_account.command_push.email
     }
+    # Tile rasters (#68): the only consumer of pixel.processed (the browser gets
+    # its deltas from Firestore, not from this topic).
+    "pixel.processed" = {
+      endpoint        = module.tile_renderer.uri
+      service_account = google_service_account.tile_renderer_push.email
+    }
     "monitoring.alert" = {
       endpoint        = module.alert_notifier.uri
       service_account = google_service_account.alert_push.email
