@@ -24,9 +24,11 @@ class FakeSurface implements TileSurface {
 interface Options {
   /** Deltas the channel delivers synchronously when a tile subscribes (the "first snapshot"). */
   backlog?: Record<string, PixelDelta[]>;
+  /** The first `session/state` already arrived (cleared nothing). Default true; false tests the startup. */
+  sessionKnown?: boolean;
 }
 
-function setup({ backlog = {} }: Options = {}) {
+function setup({ backlog = {}, sessionKnown = true }: Options = {}) {
   const listeners = new Map<string, (d: PixelDelta[]) => void>();
   const since = new Map<string, number>();
   const unsub = vi.fn();
@@ -66,6 +68,7 @@ function setup({ backlog = {} }: Options = {}) {
     },
     onChange,
   );
+  if (sessionKnown) mgr.setClearedAt(0);
   /** Resolves every pending raster load with this version (rgba = null for an empty tile). */
   const load = (version = 0, rgba: Uint8ClampedArray | null = new Uint8ClampedArray(4)) =>
     loads.splice(0).forEach((l) => l.resolve({ rgba, version }));
@@ -216,6 +219,50 @@ describe('TileManager', () => {
     expect(surfaces.get('0:0')).not.toBe(before); // a fresh surface, the old pixels are gone
     expect(since.get('0:0')).toBe(1000);
     expect(listeners.has('0:0')).toBe(true);
+  });
+
+  it('opens no tile before the first session state, then opens the visible ones', async () => {
+    const { mgr, events, since, load } = setup({ sessionKnown: false });
+    mgr.setVisible(ONE_TILE);
+    expect(events).toEqual([]); // clearedAt unknown: a tile opened now could replay erased pixels
+    expect(mgr.size).toBe(0);
+
+    mgr.setClearedAt(1000); // the state arrives: the grid was cleared once
+    expect(events).toEqual(['load 0:0']);
+    load(0, null); // a tile without raster
+    await flush();
+    expect(since.get('0:0')).toBe(1000); // never replays what the clear erased
+  });
+
+  it('opens the tiles of the latest viewport when the first state is a never-cleared grid', async () => {
+    const { mgr, events } = setup({ sessionKnown: false });
+    mgr.setVisible(ONE_TILE);
+    mgr.setVisible({ tx0: 1, ty0: 1, tx1: 1, ty1: 1 }); // panned before the state arrived
+    mgr.setClearedAt(0); // session/state does not exist: clearedAt 0, but the state is known
+    expect(events).toEqual(['load 1:1']);
+  });
+
+  it('a clear leaves the tiles that are still loading alone, they use the new value on arrival', async () => {
+    const { mgr, events, since, surfaces, load, loads } = setup();
+    mgr.setVisible(ONE_TILE);
+    const signal = loads[0].signal;
+    mgr.setClearedAt(1000);
+    expect(signal.aborted).toBe(false);
+    expect(events.filter((e) => e === 'load 0:0')).toHaveLength(1); // not requested twice
+    load(900); // rendered before the clear
+    await flush();
+    expect(surfaces.get('0:0')!.log).toEqual([]);
+    expect(since.get('0:0')).toBe(1000);
+  });
+
+  it('a clear keeps a ready tile whose raster is already newer than it', async () => {
+    const { mgr, events, load } = setup();
+    mgr.setVisible(ONE_TILE);
+    load(1500);
+    await flush();
+    mgr.setClearedAt(1000);
+    expect(events.filter((e) => e === 'load 0:0')).toHaveLength(1);
+    expect(mgr.get(0, 0)).toBeDefined();
   });
 
   it('ignores a clear that is not newer than the one it knows', async () => {
