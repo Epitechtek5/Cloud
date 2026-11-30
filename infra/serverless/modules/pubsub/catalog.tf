@@ -1,7 +1,8 @@
 # The channels of the platform (subject 3.1, C06 §3.3, C07 §1.2) and their
 # retention / retry settings. `snapshot.ready` is published by Cloud Storage
 # itself (object finalized in the snapshots bucket, storage notification in
-# snapshots.tf), not by one of our functions.
+# snapshots.tf), not by one of our functions, and `monitoring.alert` by Cloud
+# Monitoring (alert notifications, alerting.tf).
 # Values are documented in docs/pubsub.md.
 locals {
   catalog = {
@@ -28,6 +29,12 @@ locals {
     # New snapshot object: the notifier signs a URL and posts it (short).
     "snapshot.ready" = {
       ack_deadline_seconds  = 60
+      max_delivery_attempts = 5
+    }
+    # Incidents of the alert policies (#75), published by Cloud Monitoring's
+    # service agent: the alert notifier posts them to Discord.
+    "monitoring.alert" = {
+      ack_deadline_seconds  = 30
       max_delivery_attempts = 5
     }
   }

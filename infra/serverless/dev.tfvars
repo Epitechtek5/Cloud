@@ -20,11 +20,21 @@ auth_discord_redirect_uris = [
 auth_discord_firebase_custom_token = true
 firebase_api_key                   = "AIzaSyD14dgecoCySkrf8CdW0mqLB6LdTw51Lnc"
 
-# discord-proxy (#62), off until discord-public-key has a version (same reason).
-# discord_proxy_enabled = true
+# discord-proxy (#62, #157): discord-public-key has a version on dev (the public
+# key of the dev application, 1562814087900037260).
+discord_proxy_enabled = true
 
-# Command worker (#64): who may run /admin and /snapshot. Empty: nobody (the
-# worker fails closed). Role id of the canvas admin role in the dev guild
-# (Server Settings > Roles > Copy Role ID) and/or user ids.
-# discord_admin_role_ids = ["<role id>"]
-# discord_admin_user_ids = ["<user id>"]
+# Command worker (#64, #157): who may run /admin and /snapshot. Empty: nobody
+# (the worker fails closed). Role id of the canvas admin role in the dev guild
+# 1562767359822004274 (Server Settings > Roles > Copy Role ID) and/or user ids.
+discord_admin_role_ids = ["1563178188278866074"]
+
+# Alerting (#75): low thresholds on dev, so that each alert can be triggered on
+# purpose (docs/observability.md, "Alerting"). Every other threshold keeps the
+# default of variable "alert_thresholds" (alerting.tf). Emails: TF_VAR_alert_emails.
+alert_thresholds = {
+  function_errors        = 3
+  queue_oldest_unacked_s = 120
+  function_throttled     = 1
+  saturation_duration_s  = 300
+}

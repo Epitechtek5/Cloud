@@ -60,7 +60,13 @@ resource "google_cloudfunctions2_function" "this" {
     timeout_seconds                  = var.timeout_seconds
     min_instance_count               = var.min_instances
     max_instance_count               = var.max_instances
-    environment_variables            = merge({ FUNCTION_NAME = var.name }, var.environment_variables)
+    # Cloud Run functions do not set GOOGLE_CLOUD_PROJECT: lib/secrets.js needs it
+    # to read a secret by short name at runtime (alert-notifier), and lib/logger.js
+    # to link a log line to its trace.
+    environment_variables = merge({
+      FUNCTION_NAME        = var.name
+      GOOGLE_CLOUD_PROJECT = var.project_id
+    }, var.environment_variables)
 
     dynamic "secret_environment_variables" {
       for_each = var.secret_env

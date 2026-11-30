@@ -122,8 +122,16 @@ resource "google_container_cluster" "runners" {
     enable_components = ["SYSTEM_COMPONENTS", "WORKLOADS"]
   }
 
+  # System metrics (node and container CPU/RAM, uptime) for the cluster
+  # dashboard, plus Google Managed Service for Prometheus: its collectors
+  # scrape the ARC controller and listeners (PodMonitoring, monitoring.tf) and
+  # write the gha_* series to Cloud Monitoring (#72, docs/observability.md).
   monitoring_config {
     enable_components = ["SYSTEM_COMPONENTS"]
+
+    managed_prometheus {
+      enabled = true
+    }
   }
 }
 
@@ -154,6 +162,8 @@ resource "google_container_node_pool" "runners" {
     service_account = google_service_account.runners_nodes[0].email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     labels          = { purpose = "ci-runners" }
+    disk_type       = "pd-balanced"
+    disk_size_gb    = var.runners_disk_size_gb
 
     # Pods must never reach the node metadata server with the node identity.
     workload_metadata_config {
@@ -164,6 +174,18 @@ resource "google_container_node_pool" "runners" {
       enable_secure_boot          = true
       enable_integrity_monitoring = true
     }
+  }
+}
+
+# Every node disk (pd-balanced) counts against the regional SSD_TOTAL_GB quota
+# (300 GB on this project). With both pools at their ceiling the fleet must fit
+# in it, or the last node fails with QUOTA_EXCEEDED and its pool goes into
+# backoff: that is how the trusted pool once stayed at 0 node with the deploys
+# queued, when 3 runner nodes of 100 GB held the whole quota.
+check "runners_disk_quota" {
+  assert {
+    condition     = !var.runners_enabled || (var.runners_max_nodes + var.runners_trusted_max_nodes) * var.runners_disk_size_gb <= var.runners_ssd_quota_gb
+    error_message = "The runner node pools at their ceiling need (runners_max_nodes + runners_trusted_max_nodes) x runners_disk_size_gb GB of SSD, more than runners_ssd_quota_gb: the last node would fail with QUOTA_EXCEEDED. Lower a ceiling or the disk size, or raise the quota first."
   }
 }
 
@@ -199,6 +221,8 @@ resource "google_container_node_pool" "runners_trusted" {
     service_account = google_service_account.runners_nodes[0].email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     labels          = { purpose = "ci-runners-trusted" }
+    disk_type       = "pd-balanced"
+    disk_size_gb    = var.runners_disk_size_gb
 
     taint {
       key    = "ci-runners"
