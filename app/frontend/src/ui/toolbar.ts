@@ -5,6 +5,8 @@ import type { DrawController, Notice } from '../draw/drawController';
 import type { ToolState } from './toolState';
 
 const TOAST_MS = 4000;
+/** Older toasts go first past this count: a burst of notices never covers the canvas. */
+const MAX_TOASTS = 3;
 
 function mk<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -23,6 +25,7 @@ export class Toolbar {
   private quota = mk('div', 'quota muted');
   private banner = mk('div', 'banner hidden', 'Drawing is paused by an admin');
   private toasts = mk('div', 'toasts');
+  private toastTimers = new Map<Element, ReturnType<typeof setTimeout>>();
 
   constructor(root: HTMLElement, private tools: ToolState) {
     const panel = mk('aside', 'toolbar');
@@ -74,9 +77,24 @@ export class Toolbar {
   }
 
   toast(n: Notice): void {
-    const t = mk('div', `toast ${n.level}`, n.text);
-    this.toasts.append(t);
-    setTimeout(() => t.remove(), TOAST_MS);
+    // The same message again only restarts its timer, it does not stack.
+    const same = [...this.toasts.children].find((c) => c.textContent === n.text && c.classList.contains(n.level));
+    const t = same ?? mk('div', `toast ${n.level}`, n.text);
+    clearTimeout(this.toastTimers.get(t));
+    this.toasts.append(t); // (re)placed last: the newest notice is at the end
+    this.toastTimers.set(
+      t,
+      setTimeout(() => {
+        t.remove();
+        this.toastTimers.delete(t);
+      }, TOAST_MS),
+    );
+    while (this.toasts.children.length > MAX_TOASTS) {
+      const oldest = this.toasts.firstElementChild!;
+      clearTimeout(this.toastTimers.get(oldest));
+      this.toastTimers.delete(oldest);
+      oldest.remove();
+    }
   }
 
   private syncTools(): void {

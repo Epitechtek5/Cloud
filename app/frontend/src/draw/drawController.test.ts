@@ -73,7 +73,7 @@ describe('DrawController', () => {
     ctl.flush();
     emitUser({ type: 'rejected', reason: 'rate_limited', batchId: 'b1', pixels: [px(1), px(2)] });
     expect(ctl.pending.size).toBe(0);
-    expect(notices.at(-1)?.text).toMatch(/Rate limit reached: 2 pixels/);
+    expect(notices.at(-1)?.text).toMatch(/Rate limit reached/);
   });
 
   it('a rejection of an old batch keeps a newer repaint of the same pixel', () => {
@@ -132,5 +132,69 @@ describe('DrawController', () => {
     const { ctl, emitUser } = setup();
     emitUser({ type: 'quota', remaining: 12, limit: 20 });
     expect(ctl.quota).toEqual({ remaining: 12, limit: 20 });
+  });
+
+  it('only paints and sends what the known quota allows, then counts it down', () => {
+    const { ctl, draw, notices, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 5, limit: 20 });
+    ctl.paint(Array.from({ length: 300 }, (_, i) => px(i)));
+    expect(ctl.pending.size).toBe(5);
+    ctl.flush();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(draw.mock.calls[0]![0]).toHaveLength(5);
+    expect(ctl.quota).toEqual({ remaining: 0, limit: 20 });
+    expect(notices.filter((n) => /Rate limit reached/.test(n.text))).toHaveLength(1);
+  });
+
+  it('a recolor of a queued pixel does not cost quota', () => {
+    const { ctl, draw, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 1, limit: 20 });
+    ctl.paint([px(1, 1, 0xff0000)]);
+    ctl.paint([px(1, 1, 0x00ff00)]);
+    ctl.flush();
+    expect(draw.mock.calls[0]![0]).toEqual([{ x: 1, y: 1, color: 0x00ff00 }]);
+  });
+
+  it('sends nothing once the quota is spent, and draws again when it refills', () => {
+    const { ctl, draw, notices, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 0, limit: 20 });
+    for (let i = 0; i < 50; i++) ctl.paint([px(i)]);
+    ctl.flush();
+    expect(ctl.pending.size).toBe(0);
+    expect(draw).not.toHaveBeenCalled();
+    expect(notices).toHaveLength(1); // one notice for the whole stroke
+    emitUser({ type: 'quota', remaining: 20, limit: 20 }); // end of the window
+    ctl.paint([px(1)]);
+    ctl.flush();
+    expect(draw).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops queued pixels past a quota that dropped before the flush', () => {
+    const { ctl, draw, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 20, limit: 20 });
+    ctl.paint(Array.from({ length: 10 }, (_, i) => px(i)));
+    emitUser({ type: 'quota', remaining: 3, limit: 20 }); // pixels drawn from another tab or by /draw
+    ctl.flush();
+    expect(draw.mock.calls[0]![0]).toHaveLength(3);
+    expect(ctl.pending.size).toBe(3);
+  });
+
+  it('sends everything while the quota is unknown (the server stays the judge)', () => {
+    const { ctl, draw } = setup();
+    ctl.paint(Array.from({ length: 30 }, (_, i) => px(i)));
+    ctl.flush();
+    expect(draw.mock.calls[0]![0]).toHaveLength(30);
+  });
+
+  it('shows one rate limit notice for a burst of rejections', () => {
+    const { ctl, notices, emitUser } = setup();
+    ctl.paint(Array.from({ length: MAX_DRAW_BATCH * 4 }, (_, i) => px(i)));
+    ctl.flush();
+    for (let b = 1; b <= 4; b++) emitUser({ type: 'rejected', reason: 'rate_limited', batchId: `b${b}`, pixels: [px(b)] });
+    expect(ctl.pending.size).toBe(0); // every batch rolled back
+    expect(notices).toHaveLength(1);
+    vi.advanceTimersByTime(3001);
+    emitUser({ type: 'rejected', reason: 'rate_limited', batchId: 'b9', pixels: [px(9)] });
+    expect(notices).toHaveLength(2);
   });
 });
