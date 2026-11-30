@@ -36,6 +36,11 @@ export interface DrawOptions {
 
 /** At most one notice of a kind in this window: a stroke calls paint() on every pointer move. */
 const NOTICE_THROTTLE_MS = 3000;
+/**
+ * At most one batch every this many ms. The batches of one user all update its quota document in the draw worker's
+ * transaction: sent together they conflict and Firestore aborts them (#165), even within the quota.
+ */
+export const BATCH_INTERVAL_MS = 250;
 
 const key = (x: number, y: number): string => `${x},${y}`;
 
@@ -50,6 +55,12 @@ export class DrawController {
   quota: Quota | null = null;
 
   private queue = new Map<string, PendingPixel>();
+  /** Batches cut by flush(), sent one every BATCH_INTERVAL_MS by pump(). */
+  private outbox: PendingPixel[][] = [];
+  private pumpTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastSentAt = -Infinity;
+  /** A batch went out while the quota was unknown: the next one waits for the server's answer (quota or rejection). */
+  private probing = false;
   private lastNotice = new Map<string, number>();
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private unsubscribers: Unsubscribe[] = [];
@@ -128,8 +139,51 @@ export class DrawController {
       this.hooks.onChange();
     }
     for (let i = 0; i < queued.length; i += MAX_DRAW_BATCH) {
-      this.send(queued.slice(i, i + MAX_DRAW_BATCH));
+      this.outbox.push(queued.slice(i, i + MAX_DRAW_BATCH));
     }
+    this.pump();
+  }
+
+  /**
+   * Sends the next batch of the outbox, then schedules the following one (a single timeout, not polling). While the
+   * quota is unknown (first stroke of a user whose quota document does not exist yet), one batch goes out and the
+   * rest waits for the server's answer, so that a first long stroke is not sent whole to be rejected.
+   */
+  private pump(): void {
+    if (this.pumpTimer !== undefined || this.outbox.length === 0) return;
+    if (this.quota === null && this.probing) return; // woken up by onUserEvent
+    const wait = this.lastSentAt + BATCH_INTERVAL_MS - Date.now();
+    if (wait > 0) {
+      this.pumpTimer = setTimeout(() => {
+        this.pumpTimer = undefined;
+        this.pump();
+      }, wait);
+      return;
+    }
+    // Skip pixels repainted since (a newer entry replaced them): only the last colour is worth sending.
+    const batch = this.outbox.shift()!.filter((p) => this.pending.get(key(p.x, p.y)) === p);
+    if (batch.length > 0) {
+      if (this.quota === null) this.probing = true;
+      this.lastSentAt = Date.now();
+      this.send(batch);
+    }
+    this.pump();
+  }
+
+  /** Drops the batches not sent yet (pause, logout): their optimistic pixels go with them. */
+  private dropOutbox(): void {
+    clearTimeout(this.pumpTimer);
+    this.pumpTimer = undefined;
+    let removed = false;
+    for (const batch of this.outbox.splice(0)) {
+      for (const p of batch) {
+        if (this.pending.get(key(p.x, p.y)) === p) {
+          this.pending.delete(key(p.x, p.y));
+          removed = true;
+        }
+      }
+    }
+    if (removed) this.hooks.onChange();
   }
 
   /** Called for every delta applied to a tile: the server state replaces our guess. */
@@ -139,6 +193,7 @@ export class DrawController {
 
   dispose(): void {
     clearTimeout(this.flushTimer);
+    clearTimeout(this.pumpTimer);
     this.unsubscribers.forEach((u) => u());
   }
 
@@ -152,9 +207,20 @@ export class DrawController {
       )
       .catch(() => {
         this.rollback(batchId);
+        this.release();
         this.hooks.onNotice({ level: 'error', text: 'Could not send pixels. Check your connection.' });
       });
-    setTimeout(() => this.rollback(batchId), this.ackTimeoutMs);
+    setTimeout(() => {
+      this.rollback(batchId);
+      this.release(); // no answer at all: do not hold the rest forever
+    }, this.ackTimeoutMs);
+  }
+
+  /** The server answered (or never will): the batches held while the quota was unknown may go. */
+  private release(): void {
+    if (!this.probing) return;
+    this.probing = false;
+    this.pump();
   }
 
   /** Removes the optimistic pixels still waiting on `batchId` (newer repaints are kept). */
@@ -172,6 +238,7 @@ export class DrawController {
   private onSession(s: SessionState): void {
     if (s.paused === this.paused) return;
     this.paused = s.paused;
+    if (s.paused) this.dropOutbox(); // the worker would reject them all
     this.hooks.onNotice({ level: 'info', text: s.paused ? 'Drawing paused by an admin.' : 'Drawing resumed.' });
     this.hooks.onChange();
   }
@@ -180,9 +247,11 @@ export class DrawController {
     if (e.type === 'quota') {
       this.quota = { remaining: e.remaining, limit: e.limit };
       this.hooks.onChange();
+      this.release();
       return;
     }
     this.rollback(e.batchId);
+    this.release();
     const n = e.pixels.length;
     if (e.reason === 'rate_limited') this.throttledNotice('rate_limited', this.rateLimitText());
     else if (e.reason === 'paused') this.throttledNotice('paused', 'Drawing is paused: pixels not drawn.');

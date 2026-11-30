@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DRAW_BATCH, type Api, type DrawPixel, type RealtimeChannel, type SessionState, type UserEvent } from '../contract';
-import { DrawController, type Notice } from './drawController';
+import { BATCH_INTERVAL_MS, DrawController, type Notice } from './drawController';
 
 function setup(drawImpl?: Api['draw']) {
   let session: (s: SessionState) => void = () => {};
@@ -36,10 +36,17 @@ describe('DrawController', () => {
     expect(draw.mock.calls[0]![1]).toBe('b1');
   });
 
-  it('splits large strokes into batches of at most MAX_DRAW_BATCH', () => {
-    const { ctl, draw } = setup();
+  it('splits large strokes into batches of at most MAX_DRAW_BATCH, sent one every BATCH_INTERVAL_MS', () => {
+    const { ctl, draw, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 10_000, limit: 10_000 });
     ctl.paint(Array.from({ length: MAX_DRAW_BATCH * 2 + 10 }, (_, i) => px(i)));
     ctl.flush();
+    expect(draw).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS - 1);
+    expect(draw).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(draw).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS);
     expect(draw).toHaveBeenCalledTimes(3);
     expect(draw.mock.calls.map((c) => c[0].length)).toEqual([MAX_DRAW_BATCH, MAX_DRAW_BATCH, 10]);
     expect(new Set(draw.mock.calls.map((c) => c[1])).size).toBe(3); // distinct idempotency keys
@@ -179,7 +186,50 @@ describe('DrawController', () => {
     expect(ctl.pending.size).toBe(3);
   });
 
-  it('sends everything while the quota is unknown (the server stays the judge)', () => {
+  it('with no quota known, sends one batch and holds the rest until the server answers', () => {
+    const { ctl, draw, emitUser } = setup();
+    ctl.paint(Array.from({ length: MAX_DRAW_BATCH * 3 }, (_, i) => px(i)));
+    ctl.flush();
+    vi.advanceTimersByTime(5_000);
+    expect(draw).toHaveBeenCalledTimes(1); // the rest waits for the first answer
+    emitUser({ type: 'quota', remaining: 2 * MAX_DRAW_BATCH, limit: 10_000 });
+    expect(draw).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS);
+    expect(draw).toHaveBeenCalledTimes(3);
+  });
+
+  it('with no quota known, a batch without any answer releases the rest after the ack timeout', () => {
+    const { ctl, draw } = setup();
+    ctl.paint(Array.from({ length: MAX_DRAW_BATCH * 2 }, (_, i) => px(i)));
+    ctl.flush();
+    vi.advanceTimersByTime(15_000);
+    expect(draw).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the batches not sent yet when drawing is paused', () => {
+    const { ctl, draw, emitUser, emitSession } = setup();
+    emitUser({ type: 'quota', remaining: 10_000, limit: 10_000 });
+    ctl.paint(Array.from({ length: MAX_DRAW_BATCH * 3 }, (_, i) => px(i)));
+    ctl.flush();
+    emitSession({ paused: true, clearedAt: 0 });
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS * 4);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(ctl.pending.size).toBe(MAX_DRAW_BATCH); // only the batch already sent waits for its answer
+  });
+
+  it('does not send a pixel repainted before its batch went out', () => {
+    const { ctl, draw, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 10_000, limit: 10_000 });
+    ctl.paint(Array.from({ length: MAX_DRAW_BATCH + 1 }, (_, i) => px(i))); // last pixel waits in the outbox
+    ctl.flush();
+    ctl.paint([px(MAX_DRAW_BATCH, 0, 0x00ff00)]); // repainted while waiting
+    ctl.flush();
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS * 3);
+    const sent = draw.mock.calls.flatMap((c) => c[0]).filter((p) => p.x === MAX_DRAW_BATCH);
+    expect(sent).toEqual([{ x: MAX_DRAW_BATCH, y: 0, color: 0x00ff00 }]);
+  });
+
+  it('a first stroke that fits in one batch goes out whole while the quota is unknown', () => {
     const { ctl, draw } = setup();
     ctl.paint(Array.from({ length: 30 }, (_, i) => px(i)));
     ctl.flush();
@@ -188,8 +238,10 @@ describe('DrawController', () => {
 
   it('shows one rate limit notice for a burst of rejections', () => {
     const { ctl, notices, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 10_000, limit: 10_000 }); // stale: the server will reject them all
     ctl.paint(Array.from({ length: MAX_DRAW_BATCH * 4 }, (_, i) => px(i)));
     ctl.flush();
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS * 3);
     for (let b = 1; b <= 4; b++) emitUser({ type: 'rejected', reason: 'rate_limited', batchId: `b${b}`, pixels: [px(b)] });
     expect(ctl.pending.size).toBe(0); // every batch rolled back
     expect(notices).toHaveLength(1);
