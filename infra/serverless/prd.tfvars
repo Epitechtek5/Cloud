@@ -13,6 +13,12 @@ auth_discord_redirect_uris = [
 ]
 discord_proxy_enabled = true
 
+# Firebase sign-in (#145, #161): Firebase and Authentication enabled by hand on
+# the prd project (README.md "Firebase sign-in"). The key is a public
+# identifier (it ends up in config.json), restricted to identitytoolkit and securetoken.
+auth_discord_firebase_custom_token = true
+firebase_api_key                   = "AIzaSyDcZju3WAcM7eN0fBMl3Fg2wPq-ikXZ8h0"
+
 # Command worker (#64): who may run /admin and /snapshot (empty: nobody).
 # Role "Orga" of the guild.
 discord_admin_role_ids = ["1563178188278866074"]
