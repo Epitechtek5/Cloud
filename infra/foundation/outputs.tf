@@ -42,3 +42,8 @@ output "runners_trusted_scale_set_name" {
   value       = one(helm_release.arc_runner_set_trusted[*].name)
   description = "Trusted runner scale set name (jobs holding credentials): the CI_RUNNER_TRUSTED repository variable"
 }
+
+output "cluster_dashboard_url" {
+  value       = one(module.cluster_dashboard[*].dashboard_url)
+  description = "Cloud Monitoring dashboard of the runners cluster (runner jobs, nodes, autoscaler)"
+}

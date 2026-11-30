@@ -122,8 +122,16 @@ resource "google_container_cluster" "runners" {
     enable_components = ["SYSTEM_COMPONENTS", "WORKLOADS"]
   }
 
+  # System metrics (node and container CPU/RAM, uptime) for the cluster
+  # dashboard, plus Google Managed Service for Prometheus: its collectors
+  # scrape the ARC controller and listeners (PodMonitoring, monitoring.tf) and
+  # write the gha_* series to Cloud Monitoring (#72, docs/observability.md).
   monitoring_config {
     enable_components = ["SYSTEM_COMPONENTS"]
+
+    managed_prometheus {
+      enabled = true
+    }
   }
 }
 

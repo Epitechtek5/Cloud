@@ -1,0 +1,56 @@
+name: runners-load
+
+# Demo of the node autoscaling (#72): N parallel jobs on the self-hosted
+# runners. On the cluster dashboard (terraform output cluster_dashboard_url of
+# infra/foundation, prd) the jobs go pending, the runner pods go pending then
+# running, the autoscaler adds nodes up to the pool ceiling, and once the jobs
+# end the pods go away and the nodes are removed (about 10 idle minutes).
+# A runner pod requests 1.5 CPU and 3Gi (runner + dind): an e2-standard-4
+# node holds 2, so 4 jobs need 2 more nodes than the idle fleet.
+# Runbook: docs/observability.md, "Cluster and runners dashboard".
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "Number of parallel jobs (1-8; the PR scale set runs at most runners_max_runners at once, the rest wait)"
+        type: choice
+        default: "4"
+        options: ["1", "2", "3", "4", "5", "6", "7", "8"]
+      minutes:
+        description: "How long each job holds its runner, in minutes (1-15)"
+        type: number
+        default: 5
+
+permissions: {}
+
+# One load at a time: two runs would mix their curves on the dashboard.
+concurrency:
+  group: runners-load
+  cancel-in-progress: false
+
+jobs:
+  load:
+    # The PR pool: the one whose node pool scales 1 -> runners_max_nodes. The
+    # job runs no repository code and holds no credential.
+    runs-on: ${{ vars.CI_RUNNER }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # [1..N] for the chosen N (expressions have no range()).
+        index: ${{ fromJSON('{"1":[1],"2":[1,2],"3":[1,2,3],"4":[1,2,3,4],"5":[1,2,3,4,5],"6":[1,2,3,4,5,6],"7":[1,2,3,4,5,6,7],"8":[1,2,3,4,5,6,7,8]}')[inputs.jobs] }}
+    steps:
+      - name: Hold the runner
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          INDEX: ${{ matrix.index }}
+        run: |
+          case "$MINUTES" in ''|*[!0-9]*) echo "::error::minutes must be a whole number"; exit 1;; esac
+          if [ "$MINUTES" -lt 1 ] || [ "$MINUTES" -gt 15 ]; then
+            echo "::error::minutes must be between 1 and 15 (got $MINUTES)"; exit 1
+          fi
+          echo "job $INDEX on $(hostname), holding the runner for $MINUTES min"
+          # Keep one core busy so the CPU per node chart moves too; the scale-up
+          # itself comes from the pod requests, not from this load.
+          timeout "$((MINUTES * 60))" sh -c 'while :; do :; done' || [ $? -eq 124 ]
+          echo "job $INDEX done"
