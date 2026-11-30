@@ -84,6 +84,43 @@ test("concurrent batches of one user never exceed the limit", emulatorOnly, asyn
   assert.equal((await db.collection("pixels").get()).size, 20);
 });
 
+test("a burst past the quota is rejected batch by batch, without contention on the user (#169)", emulatorOnly, async () => {
+  const { db, send } = setup();
+  assert.equal(await send(draw("first", line(20))), 204);
+  const before = (await db.doc(`users/${UID}`).get()).updateTime;
+  const statuses = await Promise.all(Array.from({ length: 40 }, (_, i) => send(draw(`burst${i}`, line(256, i + 1)))));
+  assert.ok(statuses.every((s) => s === 204), `every delivery answered 204, got ${[...new Set(statuses)]}`);
+  const user = (await db.doc(`users/${UID}`).get()).data();
+  assert.deepEqual([user.used, user.limit], [20, 20]);
+  // The mechanism itself: no rejected batch wrote users/{uid}, so none could contend on it. (The emulator
+  // queues conflicting transactions instead of aborting them, so the count of 2xx alone would not show it.)
+  assert.ok((await db.doc(`users/${UID}`).get()).updateTime.isEqual(before), "users/{uid} was not rewritten");
+  const events = await db.collection("userEvents").where("uid", "==", UID).get();
+  assert.equal(events.size, 40);
+  assert.ok(events.docs.every((d) => d.data().reason === "rate_limited" && d.data().pixels.length === 256));
+  assert.equal((await db.collection("processedBatches").get()).size, 41);
+});
+
+test("a redelivered rejected batch replays its outcome", emulatorOnly, async () => {
+  const { db, send, published } = setup();
+  await send(draw("first", line(20)));
+  await send(draw("late", line(3, 1)));
+  await send(draw("late", line(3, 1)));
+  assert.equal((await db.doc(`users/${UID}`).get()).data().used, 20);
+  assert.equal((await db.doc(`processedBatches/${UID}_late`).get()).data().outcome.rejected.length, 3);
+  const late = published.filter((p) => p.payload.batchId === "late");
+  assert.equal(late.length, 2);
+  assert.ok(late.every((p) => p.payload.pixels.length === 0 && p.payload.rejected.length === 3));
+});
+
+test("an accepted batch redelivered once the quota is spent still replays as accepted", emulatorOnly, async () => {
+  const { db, send, published } = setup();
+  await send(draw("b1", line(20)));
+  await send(draw("b1", line(20))); // the fast path now sees no quota left, the marker wins
+  assert.equal((await db.doc(`users/${UID}`).get()).data().used, 20);
+  assert.ok(published.every((p) => p.payload.pixels.length === 20));
+});
+
 test("two concurrent draws on the same pixel leave a consistent document", emulatorOnly, async () => {
   const { db, send } = setup();
   const other = "223456789012345678";

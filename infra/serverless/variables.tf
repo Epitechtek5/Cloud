@@ -65,3 +65,14 @@ variable "discord_proxy_enabled" {
   default     = false
   description = "Deploy the discord-proxy function. Set to true only once the discord-public-key secret has a version in this environment: a revision cannot start on a secret without one"
 }
+
+variable "discord_proxy_min_instances" {
+  type        = number
+  default     = 0
+  description = "Instances of discord-proxy kept warm. A cold start (4 to 7 s) is past the 3 s Discord waits for an answer: 1 on prd, 0 elsewhere (cost)"
+
+  validation {
+    condition     = var.discord_proxy_min_instances >= 0 && floor(var.discord_proxy_min_instances) == var.discord_proxy_min_instances
+    error_message = "discord_proxy_min_instances must be a non-negative integer."
+  }
+}
