@@ -80,6 +80,23 @@ variable "runners_max_nodes" {
   description = "Maximum number of runner nodes, the hard ceiling of the fleet"
 }
 
+variable "runners_disk_size_gb" {
+  type        = number
+  default     = 50
+  description = "Boot disk size of every runner node, in GB (pd-balanced). Ephemeral runners keep nothing between jobs, so 50 GB is ample; the pools at their ceiling must fit in runners_ssd_quota_gb"
+
+  validation {
+    condition     = var.runners_disk_size_gb >= 20
+    error_message = "runners_disk_size_gb must be at least 20 GB (node image, runner image and one job workspace)."
+  }
+}
+
+variable "runners_ssd_quota_gb" {
+  type        = number
+  default     = 300
+  description = "Regional SSD_TOTAL_GB quota of the project (gcloud compute regions describe <region>). Only read by the runners_disk_quota check"
+}
+
 variable "runners_spot" {
   type        = bool
   default     = true
