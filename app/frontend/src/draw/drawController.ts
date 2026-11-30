@@ -34,7 +34,8 @@ export interface DrawOptions {
   newBatchId?: () => string;
 }
 
-const PAUSE_NOTICE_MS = 3000;
+/** At most one notice of a kind in this window: a stroke calls paint() on every pointer move. */
+const NOTICE_THROTTLE_MS = 3000;
 
 const key = (x: number, y: number): string => `${x},${y}`;
 
@@ -49,7 +50,7 @@ export class DrawController {
   quota: Quota | null = null;
 
   private queue = new Map<string, PendingPixel>();
-  private lastPausedNotice = -Infinity;
+  private lastNotice = new Map<string, number>();
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private unsubscribers: Unsubscribe[] = [];
   private flushMs: number;
@@ -74,36 +75,58 @@ export class DrawController {
   /** Optimistically paints pixels and queues them for sending. */
   paint(pixels: DrawPixel[]): void {
     if (this.paused) {
-      // A stroke calls paint() on every pointer move: do not flood the user with toasts.
-      const now = Date.now();
-      if (now - this.lastPausedNotice > PAUSE_NOTICE_MS) {
-        this.lastPausedNotice = now;
-        this.hooks.onNotice({ level: 'error', text: 'Drawing is paused by an admin.' });
-      }
+      this.throttledNotice('paused', 'Drawing is paused by an admin.');
       return;
     }
     let added = false;
+    let overQuota = false;
     for (const p of pixels) {
       if (!inGrid(p.x, p.y) || !Number.isInteger(p.color) || p.color < 0 || p.color > 0xffffff) continue;
       const k = key(p.x, p.y);
       const cur = this.pending.get(k);
       if (cur && cur.color === p.color && cur.batchId === undefined) continue; // already queued
+      // Within the known quota only (a recolor of a pixel already queued costs nothing more), so that the
+      // stroke never shows pixels that flush() would drop a moment later.
+      if (this.quota && !this.queue.has(k) && this.queue.size >= this.quota.remaining) {
+        overQuota = true;
+        continue;
+      }
       const entry: PendingPixel = { x: p.x, y: p.y, color: p.color };
       this.pending.set(k, entry);
       this.queue.set(k, entry);
       added = true;
     }
+    if (overQuota) this.throttledNotice('rate_limited', this.rateLimitText());
     if (!added) return;
     this.hooks.onChange();
     this.flushTimer ??= setTimeout(() => this.flush(), this.flushMs);
   }
 
-  /** Sends everything queued now (also called when a stroke ends). */
+  /**
+   * Sends everything queued now (also called when a stroke ends), within the known quota. Pixels past it are
+   * dropped at once instead of being sent to be rejected: each rejected batch would still cross the gateway,
+   * the queue and the worker, and a burst of them from one user makes the worker's quota transactions conflict.
+   * The local count is a guess until the server's next quota event, which replaces it; the server still rejects
+   * anything over the limit, so this only saves requests and never grants more.
+   */
   flush(): void {
     clearTimeout(this.flushTimer);
     this.flushTimer = undefined;
-    const queued = [...this.queue.values()];
+    let queued = [...this.queue.values()];
     this.queue.clear();
+    if (this.quota && queued.length > this.quota.remaining) {
+      const dropped = queued.slice(this.quota.remaining);
+      queued = queued.slice(0, this.quota.remaining);
+      for (const p of dropped) {
+        if (this.pending.get(key(p.x, p.y)) === p) this.pending.delete(key(p.x, p.y));
+      }
+      this.throttledNotice('rate_limited', this.rateLimitText());
+      this.hooks.onChange();
+    }
+    if (this.quota && queued.length > 0) {
+      this.quota = { ...this.quota, remaining: this.quota.remaining - queued.length };
+      this.hooks.onChange();
+    }
     for (let i = 0; i < queued.length; i += MAX_DRAW_BATCH) {
       this.send(queued.slice(i, i + MAX_DRAW_BATCH));
     }
@@ -161,12 +184,22 @@ export class DrawController {
     }
     this.rollback(e.batchId);
     const n = e.pixels.length;
-    const text =
-      e.reason === 'rate_limited'
-        ? `Rate limit reached: ${n} pixel${n > 1 ? 's' : ''} not drawn.`
-        : e.reason === 'paused'
-          ? 'Drawing is paused: pixels not drawn.'
-          : `${n} invalid pixel${n > 1 ? 's' : ''} rejected.`;
+    if (e.reason === 'rate_limited') this.throttledNotice('rate_limited', this.rateLimitText());
+    else if (e.reason === 'paused') this.throttledNotice('paused', 'Drawing is paused: pixels not drawn.');
+    else this.hooks.onNotice({ level: 'error', text: `${n} invalid pixel${n > 1 ? 's' : ''} rejected.` });
+  }
+
+  private rateLimitText(): string {
+    return this.quota
+      ? `Rate limit reached (${this.quota.limit} pixels per minute): the rest of the stroke was not drawn.`
+      : 'Rate limit reached: the rest of the stroke was not drawn.';
+  }
+
+  /** One notice per `kind` every NOTICE_THROTTLE_MS. */
+  private throttledNotice(kind: string, text: string): void {
+    const now = Date.now();
+    if (now - (this.lastNotice.get(kind) ?? -Infinity) <= NOTICE_THROTTLE_MS) return;
+    this.lastNotice.set(kind, now);
     this.hooks.onNotice({ level: 'error', text });
   }
 }
