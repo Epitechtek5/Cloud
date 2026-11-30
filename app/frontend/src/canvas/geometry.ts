@@ -72,6 +72,13 @@ export function visibleTileRange(vp: Viewport, margin = 0): TileRange {
   };
 }
 
+/**
+ * Tiles to prefetch around the screen: one ring when zoomed in, where a pan quickly reaches the next tile and
+ * there are few tiles, none when zoomed out, where the ring would add about 30 % more listeners (#175) and the
+ * tiles just left stay alive anyway (TileManager grace).
+ */
+export const prefetchMargin = (scale: number): number => (scale >= 1 ? 1 : 0);
+
 export const tileKey = (tx: number, ty: number): string => `${tx}:${ty}`;
 export const tileOfPixel = (v: number): number => Math.floor(v / TILE_SIZE);
 export const inGrid = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < GRID_SIZE && y < GRID_SIZE;

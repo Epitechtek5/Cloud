@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE, TILES_PER_SIDE } from '../contract';
-import { MAX_SCALE, MIN_SCALE, panBy, screenToGrid, gridToScreen, tileOfPixel, visibleTileRange, zoomAt, type Viewport } from './geometry';
+import { MAX_SCALE, MIN_SCALE, panBy, prefetchMargin, screenToGrid, gridToScreen, tileOfPixel, visibleTileRange, zoomAt, type Viewport } from './geometry';
 
 const vp = (over: Partial<Viewport> = {}): Viewport => ({ cx: 5000, cy: 5000, scale: 1, width: 800, height: 600, ...over });
 
@@ -56,5 +56,12 @@ describe('geometry', () => {
     const r = visibleTileRange(vp({ cx: GRID_SIZE - 1, cy: GRID_SIZE - 1, scale: 0.5, width: 1920, height: 1080 }), 1);
     expect(r.tx1).toBe(TILES_PER_SIDE - 1);
     expect((r.tx1 - r.tx0 + 1) * (r.ty1 - r.ty0 + 1)).toBeLessThanOrEqual(150);
+  });
+
+  it('prefetches one ring of tiles only when zoomed in (#175)', () => {
+    expect(prefetchMargin(0.5)).toBe(0);
+    expect(prefetchMargin(0.99)).toBe(0);
+    expect(prefetchMargin(1)).toBe(1);
+    expect(prefetchMargin(48)).toBe(1);
   });
 });
