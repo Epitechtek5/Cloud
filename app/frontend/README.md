@@ -1,8 +1,8 @@
 # Frontend — Pixel Canvas
 
 Canvas 100 000 × 100 000 temps réel (≈ 153 000 tuiles de 256×256, chargées à la demande), utilisable en web et en Discord Activity.
-Vite + TypeScript, rendu Canvas 2D. Une seule dépendance runtime : le SDK Discord, chargé à la demande dans une Activity
-(le SDK Firebase s'y ajoute avec l'adaptateur GCP, PR #139).
+Vite + TypeScript, rendu Canvas 2D. Deux dépendances runtime, chargées à la demande : le SDK Discord (dans une Activity
+seulement) et le SDK Firebase (après la connexion, adaptateur GCP).
 
 Documentation de la piste front : [docs/frontend.md](../../docs/frontend.md) (architecture et choix de conception),
 [docs/frontend-security.md](../../docs/frontend-security.md) (ce qui est public et pourquoi),

@@ -1,16 +1,13 @@
 # Frontend track: web app and Discord Activity
 
 Subject 5.4 / 5.6, issue #82 (part of the documentation epic #78). This page explains how the front works and why it is
-built this way. Its siblings: `infra.md` and `infra-security.md` (hosting platform, pipeline; infra track, issue #80, not merged yet), [`functions.md`](functions.md) (the
-services the front talks to), [`frontend-security.md`](frontend-security.md) (what is public) and
-[`open-source-frontend.md`](open-source-frontend.md) (every dependency, justified).
+built this way. Its siblings: [`infra.md`](infra.md) and [`infra-security.md`](infra-security.md) (hosting platform,
+pipeline; infra track), [`functions.md`](functions.md) (the services the front talks to),
+[`frontend-security.md`](frontend-security.md) (what is public) and [`open-source-frontend.md`](open-source-frontend.md)
+(every dependency, justified).
 
 The exact messages exchanged with the services (routes, Firestore documents, rules) are specified once, in
 [`frontend-contract.md`](frontend-contract.md): this page does not repeat them.
-
-> **Status of the real backend.** The adapter that talks to the real services (`app/frontend/src/backend/gcp/`) is
-> delivered by PR #139 (issue #71, part 2). Everything marked **(#139)** below is documented from that branch and is
-> not on `dev` yet; until it is merged, only the mock backend works. See [What arrives with #139](#what-arrives-with-139).
 
 ## At a glance
 
@@ -18,8 +15,8 @@ The exact messages exchanged with the services (routes, Firestore documents, rul
 | --- | --- |
 | What | A 100 000 x 100 000 pixel canvas, live for every user, in a browser tab or inside a Discord Activity |
 | Stack | Vite + TypeScript, rendering with the Canvas 2D API, no UI framework |
-| Code | [`app/frontend`](../app/frontend), about 3 000 lines with their tests (12 test files, 84 tests on `dev`) |
-| Runtime dependencies | `@discord/embedded-app-sdk` (loaded only inside Discord); `firebase` once #139 is merged |
+| Code | [`app/frontend`](../app/frontend), about 3 900 lines with their tests (17 test files, 151 tests) |
+| Runtime dependencies | `@discord/embedded-app-sdk` (loaded only inside Discord) and `firebase` (loaded after the login) |
 | Hosting | Static files in a **private** bucket, behind an HTTPS load balancer and Cloud CDN (#70, [`infra/serverless/README.md`](../infra/serverless/README.md), "Frontend hosting") |
 | Talks to | API Gateway (writes, pixel lookup, login), Firestore (read-only real time), tile rasters (first image of a tile) |
 | Never does | Write to Firestore or a bucket, poll, store a secret, store a token on disk |
@@ -32,10 +29,10 @@ The exact messages exchanged with the services (routes, Firestore documents, rul
 browser / Discord        ├── POST /auth/discord, POST /pixels, GET /pixels/{x}/{y} ──> API Gateway -> functions
 Activity iframe ─────────┤        (Authorization: Bearer <our JWT>, X-Correlation-Id)
                          │
-                         ├── GET /tiles/{tx}/{ty}.png  ──> same origin (CDN route, #68)  ──> raster of the tile
+                         ├── GET /tiles/{tx}/{ty}.png  ──> same LB + Cloud CDN -> private tiles bucket (#68)
                          │
                          └── Firestore listeners (read only) ──> pixels, session/state, users/{me}, userEvents
-                                 signed in with the Firebase custom token returned by the login (#139)
+                                 signed in with the Firebase custom token returned by the login
 ```
 
 Writes only ever go through the gateway ([`functions.md`](functions.md): proxy, queue, worker). The browser sees the
@@ -46,10 +43,11 @@ result of a write the same way it sees everybody else's: through the Firestore l
 | Path | Role |
 | --- | --- |
 | `src/contract.ts` | The three interfaces the UI depends on (`TileSource`, `RealtimeChannel`, `Api`, bundled as `Backend`) and the grid constants |
-| `src/backend/` | `index.ts` picks the implementation; `mock.ts` is the in-browser fake; `gcp/` is the real adapter (#139) |
-| `src/canvas/` | `geometry.ts` (viewport maths), `tileManager.ts` (which tiles are alive), `surface.ts` (one canvas per tile), `renderer.ts` (draws a frame), `controls.ts` (pan, zoom, touch), `brush.ts` (stroke interpolation) |
+| `src/backend/` | `index.ts` picks the implementation; `mock.ts` is the in-browser fake; `gcp/` is the real adapter ([below](#the-gcp-adapter)) |
+| `src/canvas/` | `canvasApp.ts` (wires the canvas, the controls and the tile manager; defines `PREFETCH_MARGIN`), `geometry.ts` (viewport maths), `tileManager.ts` (which tiles are alive), `surface.ts` (one canvas per tile), `renderer.ts` (draws a frame), `controls.ts` (pan, zoom, touch), `brush.ts` (stroke interpolation) |
 | `src/draw/drawController.ts` | Batches pixels, optimistic layer, rollback on rejection |
-| `src/auth/` | `web.ts` (redirect, code + PKCE), `activity.ts` (Discord SDK), `exchange.ts` (`POST /auth/discord`), `mock.ts` |
+| `src/auth/` | `web.ts` (redirect, code + PKCE), `pkce.ts` (`state`, verifier and S256 challenge), `activity.ts` (Discord SDK), `exchange.ts` (`POST /auth/discord`), `mock.ts` |
+| `src/net.ts` | `lateFetch`: `fetch` looked up at call time (see [Discord Activity](#discord-activity)) |
 | `src/platform/context.ts` | Web or Activity detection, URL mappings of the Activity |
 | `src/runtimeConfig.ts` | Reads and validates `/config.json` |
 | `src/ui/` | Toolbar, coordinates, pixel inspector, login and error screens |
@@ -73,8 +71,11 @@ the platform detection. They do not need a browser, because the browser parts ar
   whole pixels so neighbouring tiles leave no seam). Frames are requested with `requestAnimationFrame` only when something
   changed (`dirty` flag), so an idle canvas costs nothing.
 - **Raster first, subscription second.** `TileManager.open` loads the raster, which carries a `version` (the time of its
-  newest pixel), then subscribes with `since: version`. The channel delivers what the raster misses, then live changes.
-  Nothing is lost between the two and the front buffers nothing.
+  newest pixel), then subscribes with `since: max(version, clearedAt)`. The channel delivers what the raster misses, then
+  live changes. Nothing is lost between the two and the front buffers nothing.
+- **`/admin clear`.** `clearedAt` comes from `session/state`. No tile is opened before the first `session/state` snapshot,
+  so a tile never replays pixels a clear erased. A raster rendered before the clear is dropped, and a newer clear reloads
+  the open tiles it makes stale (`TileManager.setClearedAt`).
 - **Drawing.** Two tools: *Inspect* (click selects a pixel, `GET /pixels/{x}/{y}`) and *Brush* (size 1 to 32). A stroke is
   interpolated (Bresenham), deduplicated, grouped for about 100 ms and sent in batches of at most 256 pixels
   (`MAX_DRAW_BATCH`, the limit of the proxy) with a fresh `batchId`, the idempotency key of the worker. The pixel shows
@@ -92,9 +93,9 @@ to Terraform for `dev`, then for `prd`. Nothing specific to an environment is co
 | --- | --- | --- |
 | `env` | `dev` or `prd` | yes |
 | `apiBase` | URL of the API Gateway (or a same-origin path) | yes, the front calls it |
-| `discordClientId` | Id of the Discord application of this environment (dev and prd have different ones) | yes, it is in every authorize URL |
+| `discordClientId` | Id of the Discord application of the environment (dev and prd currently share one, #161) | yes, it is in every authorize URL |
 | `firebase.apiKey`, `projectId`, `authDomain` | Firebase web config of the project | yes, see [`frontend-security.md`](frontend-security.md) |
-| `tilesBase` (#139) | Base URL of the rasters, `/tiles` by default (same origin) | yes |
+| `tilesBase` | Base URL of the rasters, `/tiles` by default (same origin) | yes |
 
 `parseRuntimeConfig` rejects a missing key, a non-numeric client id, or an `apiBase` that is not an `http(s)` URL without
 query. A missing file is often answered with the CDN's HTML fallback, so a non-JSON answer gets its own error message.
@@ -107,9 +108,9 @@ services with a `config.json` you serve yourself (see [`discord-activity.md`](di
 
 The UI never imports a cloud SDK. It only knows `Backend = { tiles, realtime, api }`:
 
-| Interface | Role | Mock (`npm run dev`) | GCP adapter (#139) |
+| Interface | Role | Mock (`npm run dev`) | GCP adapter |
 | --- | --- | --- | --- |
-| `TileSource` | PNG raster of a tile and its version | generates a tile from the mock's pixels | `GET {tilesBase}/{tx}/{ty}.png` and `X-Tile-Version` |
+| `TileSource` | PNG raster of a tile and its version | generates a tile from the mock's pixels | `GET {tilesBase}/{tx}/{ty}.png`, version read from the `tEXt` chunk `Tile-Version` of the PNG |
 | `RealtimeChannel` | deltas of a tile, `session/state`, quota and rejections of the user | in-memory events, simulated other users (the only `setInterval` allowed) | Firestore `onSnapshot` listeners |
 | `Api` | `draw(pixels, batchId)`, `pixelInfo(x, y)` | in-memory, 20 px/min by default | gateway calls with the JWT |
 
@@ -141,21 +142,23 @@ waiting for a handshake that never comes.
 
 | Subject | Where | Front-side point |
 | --- | --- | --- |
-| Private bucket, load balancer, certificate, Cloud CDN, cache, `sslip.io` (#70) | [`infra/serverless/README.md`](../infra/serverless/README.md) "Frontend hosting"; infra track doc `infra.md` (#80) | The front is plain static files, `assets/*` immutable for a year, `index.html` and `config.json` revalidated, so a deploy needs no cache invalidation |
+| Private bucket, load balancer, certificate, Cloud CDN, cache, `sslip.io` (#70) | [`infra/serverless/README.md`](../infra/serverless/README.md) "Frontend hosting"; [`infra.md`](infra.md) | The front is plain static files, `assets/*` immutable for a year, `index.html` and `config.json` revalidated, so a deploy needs no cache invalidation |
 | Discord login and session JWT (#67) | [`discord-activity.md`](discord-activity.md) section 2; [`functions.md`](functions.md) | The front sends the code and the PKCE verifier, receives the JWT, never a Discord token it must keep |
 | API Gateway (#60) | [`infra/serverless/README.md`](../infra/serverless/README.md) "API Gateway"; [`frontend-contract.md`](frontend-contract.md) section 1 | `Authorization: Bearer <JWT>` and `X-Correlation-Id` on every call; the gateway answers `401` itself |
 | Firestore rules and documents | [`frontend-contract.md`](frontend-contract.md) section 3; [`data-model.md`](data-model.md) | The browser has read-only access, and only through queries the rules accept |
 
-## What arrives with #139
+## The GCP adapter
 
-PR #139 (issue #71, "GCP backend adapter") adds `src/backend/gcp/` and the `firebase` dependency. Nothing in the UI changes.
+`src/backend/gcp/` (PR #139, issue #71) is the only code that knows the real services, and the only user of the
+`firebase` dependency. The UI does not know it exists.
 
 | File | Implements | How |
 | --- | --- | --- |
 | `index.ts` | `createGcpBackend` | `initializeApp(config.firebase)`, `signInWithCustomToken(session.firebaseToken)`, then assembles the three parts. Firestore is created with `experimentalAutoDetectLongPolling` as a safety net behind the Discord proxy |
 | `api.ts` | `Api` | `POST /pixels` (only `202` is success), `GET /pixels/{x}/{y}` (`404` is "never painted"); validates coordinates before the call and the shape of the answer after |
-| `tiles.ts` | `TileSource` | `GET {tilesBase}/{tx}/{ty}.png`; `404` is an empty tile (version 0); a `200` that is not a PNG or has no valid `X-Tile-Version` is an error and the tile is retried at the next move |
-| `realtime.ts`, `firestoreStore.ts`, `mappers.ts` | `RealtimeChannel` | `pixels where tile == "tx_ty" and t > version orderBy t limit 65536`; `session/state`; `users/{uid}`; `userEvents where uid == me and t > page opening`. Only added or modified documents are deltas |
+| `tiles.ts` | `TileSource` | `GET {tilesBase}/{tx}/{ty}.png`; `404` is an empty tile (version 0); a `200` that is not a PNG, or has no valid version, is an error and the tile is retried at the next move |
+| `pngVersion.ts` | version of a raster | Reads the `tEXt` chunk `Tile-Version` that the tile renderer writes before the image data. The image and its version are one object: the load balancer serves the bucket as is, and a CDN copy cannot pair the bytes of one render with the version of another |
+| `realtime.ts`, `firestoreStore.ts`, `mappers.ts` | `RealtimeChannel` | `pixels where tile == "tx_ty" and t > since orderBy t limit 65536`, with `since = max(version, clearedAt)`; `session/state` (`paused`, `clearedAt`); `users/{uid}`; `userEvents where uid == me and t > page opening`. Only added or modified documents are deltas |
 
 Details worth knowing: the quota is stored when the user draws, so once the 60 s window ends the front announces the
 full quota with **one `setTimeout`** (not polling); `version` is rounded down to the millisecond, so a pixel may arrive
@@ -163,10 +166,11 @@ twice but never zero times; the browser clock only decides which rejections are 
 unit tested with a fake store; it was also run against the Firestore emulator with the real `firestore.rules`
 (not committed, the front CI has no emulator).
 
-Decisions of #139 that the team has to confirm: `tilesBase` optional with the default `/tiles` (option 2 of question A
-of the contract), no `Authorization` header on tiles (public, cached by the CDN; to confirm with #68), and
-`@grpc/grpc-js` forced to `^1.14.7` by `overrides` (see [`open-source-frontend.md`](open-source-frontend.md)).
-The real login needs `auth_discord_firebase_custom_token` enabled in Terraform, otherwise the app shows an explicit error.
+Settled with the services: `tilesBase` is optional with the default `/tiles`, served on the same origin by a backend
+bucket of the front's load balancer, with no function in front (question A of the contract, decided in the security
+review of #68 and delivered by #143); tiles carry no `Authorization` header (public, cached by the CDN); `@grpc/grpc-js`
+is forced to `^1.14.7` by `overrides` (see [`open-source-frontend.md`](open-source-frontend.md)). The real login needs
+`auth_discord_firebase_custom_token` enabled in Terraform, otherwise the app shows an explicit error.
 
 ## Design choices to defend
 
@@ -232,8 +236,9 @@ It is the only option meeting at once "buckets never public", "no function reach
 Terraform with the same artefact". Firebase Hosting cannot be fed files by Terraform and its rewrites to a function need
 the function to be public; Cloud Run needs an image per release. Hosting details in
 [`infra/serverless/README.md`](../infra/serverless/README.md). Cost: the load balancer is billed by the hour and
-`sslip.io` stands in for a domain (documented trade-off in `infra-security.md` (#80) and
-[`reproducibility.md`](reproducibility.md)).
+`sslip.io` stands in for a domain (documented trade-off in [`infra-security.md`](infra-security.md) and
+[`reproducibility.md`](reproducibility.md)). The tile rasters use the same path: a second backend bucket on the same load
+balancer, so no function is reachable from the internet for them either.
 
 ### Why the JWT stays in memory
 
@@ -255,17 +260,16 @@ could paint at will).
 
 A tab of the web version needs neither Discord's SDK nor, before login, Firebase's. Dynamic `import()` gives separate
 chunks: the entry chunk is 29 kB (11 kB gzipped) and the Discord SDK (47 kB gzipped) only loads in an Activity; the Firebase
-SDK of #139 is its own chunk loaded after the login. Faster first paint, and a failing real-time layer cannot prevent
+SDK is its own chunk loaded after the login. Faster first paint, and a failing real-time layer cannot prevent
 the login screen from appearing.
 
 ## Known limits
 
 - **Zoom out is capped at 0.5x.** A 100 000-wide grid shows about 1 % of its width at that scale. The mini-map
   (question D, section 4 of the contract) is not built; the "go to (x, y)" form teleports instead.
-- **Rasters depend on #68** (question A, handled separately). Without them every tile starts from Firestore with
-  `since = 0`: it works but costs reads.
-- **`/admin clear` has no dedicated channel** to the front yet: the contract plans `clearedAt` on `session/state` and a
-  reload of the rasters, the adapter of #139 does not implement it.
+- **A tile without a usable raster** (never painted: `404`; or a raster rendered before the last clear, which a CDN copy
+  can serve for its `max-age`: dropped) starts from Firestore with `since = max(0, clearedAt)`. It works, and such a tile
+  has only the pixels painted since the clear to read.
 - **Firestore in the Discord iframe is untested** (question E).
 - **The Discord SDK pulls a Zod version with a published advisory**, covered by a justified, dated exception
   ([`open-source-frontend.md`](open-source-frontend.md), [`ci/dependency-audit.md`](ci/dependency-audit.md)).

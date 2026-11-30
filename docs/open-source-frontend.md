@@ -1,17 +1,17 @@
 # Open-source components: front track
 
 Subject 5.4 / 5.6, issue #82: every third-party component the front track relies on, with its version, what it does for us
-and why we trust it. The functions track lists theirs in `open-source-functions.md` (#81) and the
-infra track in `open-source-infra.md` (#80); the shared index `docs/open-source.md` (#78) links the three.
+and why we trust it. The functions track lists theirs in [`open-source-functions.md`](open-source-functions.md) and the
+infra track in [`open-source-infra.md`](open-source-infra.md); the shared index `docs/open-source.md` (#78) links the three.
 
 Facts below were checked on 2026-11-27: versions come from `app/frontend/package-lock.json`, release dates and
 deprecation status from `npm view <package> time` (the date is the release of **the version we use**), licences from the
-lockfile. Components arriving with PR #139 (GCP adapter, not on `dev` yet) are marked **(#139)**.
+lockfile. `firebase` and its `@grpc/grpc-js` override came with the GCP adapter (PR #139).
 
 Selection rules applied:
 
-- **Few runtime dependencies.** The app ships one runtime package today (the Discord SDK, loaded only inside Discord) and
-  one more with #139 (Firebase). Everything else is a build or test tool that is not part of the deployed files. Where the
+- **Few runtime dependencies.** The app ships two runtime packages: the Discord SDK, loaded only inside Discord, and
+  Firebase, loaded after the login. Everything else is a build or test tool that is not part of the deployed files. Where the
   platform does the job there is no dependency: `fetch`, `crypto.subtle` (PKCE), `crypto.randomUUID`, `URLSearchParams`,
   `createImageBitmap`, `requestAnimationFrame`, Canvas 2D.
 - **Official first.** The two runtime SDKs are the vendors' own (Discord and Google/Firebase); the tools are the de facto
@@ -30,8 +30,8 @@ Selection rules applied:
 | Package | Version | Licence | Last release of this version | Used for | Why it is safe and maintained |
 | --- | --- | --- | --- | --- | --- |
 | `@discord/embedded-app-sdk` | 2.5.0 | MIT | 2026-05-05 (a 3.0 beta line has been published since October 2026) | Discord Activity: `DiscordSDK` handshake (`ready`, `authorize`, `authenticate`) and `patchUrlMappings`, in `src/auth/activity.ts`. Loaded by dynamic `import()` only when the page runs in an Activity (separate 47 kB gzip chunk) | **Official** SDK published by Discord (github.com/discord/embedded-app-sdk), the only supported way to run an Activity. Sole consumer of its 7 transitive packages (table below). Its Zod dependency triggers an advisory, handled by a justified exception (next section) |
-| `firebase` **(#139)** | 13.4.0 (`^13.4.0`) | Apache-2.0 | 2026-11-16 | `firebase/app`, `firebase/auth` (`signInWithCustomToken`), `firebase/firestore` (`onSnapshot` read-only listeners), in `src/backend/gcp/`. Loaded after login as its own chunk (about 167 kB gzip according to the #139 build) | **Official** Google SDK (github.com/firebase/firebase-js-sdk), released several times a month. Only the modular imports above are bundled (tree shaking). The 278-package lockfile of #139 (166 today) comes from it. Uses the user's custom token: no service account key in the browser |
-| `@grpc/grpc-js` **(#139)**, transitive of `firebase`, `overrides` to `^1.14.7` (lock: 1.14.7) | 1.14.7 | Apache-2.0 | grpc project (github.com/grpc/grpc-node) | Used by the Node build of the Firestore SDK only. **Not in the browser bundle** (checked on the #139 build); forced to `^1.14.7` because the 1.9 line the SDK pulled has a high severity advisory that `npm audit` reports | Official gRPC project (CNCF). The override is the fix, not an exception: no audit exception was added |
+| `firebase` | 13.4.0 (`^13.4.0`) | Apache-2.0 | 2026-11-16 | `firebase/app`, `firebase/auth` (`signInWithCustomToken`), `firebase/firestore` (`onSnapshot` read-only listeners), in `src/backend/gcp/`. Loaded after login as its own chunk (about 167 kB gzip) | **Official** Google SDK (github.com/firebase/firebase-js-sdk), released several times a month. Only the modular imports above are bundled (tree shaking). Most of the lockfile comes from it (278 packages, 166 before it). Uses the user's custom token: no service account key in the browser |
+| `@grpc/grpc-js`, transitive of `firebase`, `overrides` to `^1.14.7` (lock: 1.14.7) | 1.14.7 | Apache-2.0 | grpc project (github.com/grpc/grpc-node) | Used by the Node build of the Firestore SDK only. **Not in the browser bundle** (checked on the build); forced to `^1.14.7` because the 1.9 line the SDK pulled has a high severity advisory that `npm audit` reports | Official gRPC project (CNCF). The override is the fix, not an exception: no audit exception was added |
 
 ### Transitive dependencies of the Discord SDK (lockfile, production)
 
@@ -68,21 +68,21 @@ every direct dependency).
 ## GitHub Actions used for the front
 
 Referenced by **major tag**, like every workflow of the repository; the repository-wide decision to pin by commit SHA is
-discussed in the infra track page `infra-security.md` (#80, "Known trade-offs"). All are published by GitHub, HashiCorp or
+discussed in the infra track page [`infra-security.md`](infra-security.md) ("Known trade-offs"). All are published by GitHub, HashiCorp or
 Google; none receives a secret in the front jobs.
 
 | Action | Version | Workflow | Used for | Why it is safe |
 | --- | --- | --- | --- | --- |
-| `actions/checkout` | v4 | `ci-frontend`, `deploy` | Checkout | Official GitHub action |
+| `actions/checkout` | v4 | `ci-frontend`, `deploy`, `deploy-env` | Checkout | Official GitHub action |
 | `actions/setup-node` | v4 | `ci-frontend`, `deploy` | Node 22 and the npm cache (keyed on the lockfile) | Official GitHub action |
 | `actions/upload-artifact` | v4 | `deploy` | Publishes the **single** build (`app-<sha>`: functions zip and `frontend/`) | Official GitHub action |
 | `actions/download-artifact` | v4 | `deploy-env` | Downloads that same artefact for `dev`, then for `prd` | Official GitHub action |
 | `hashicorp/setup-terraform` | v3 | `deploy-env` | Terraform that uploads the build and `config.json` to the bucket | Official HashiCorp action |
 | `google-github-actions/auth` | v2 | `deploy-env` | Workload Identity Federation (no key), 1 h token | Official Google action |
-| `dorny/paths-filter` | v3 | `ci-gate` | Tells whether `app/frontend/**` changed so that `ci-frontend` is required | The one community action of the repository, justified in `open-source-infra.md` (#80): read-only on the changed file list |
+| `dorny/paths-filter` | v3 | `ci-gate` | Tells whether `app/frontend/**` changed so that `ci-frontend` is required | The one community action of the repository, justified in [`open-source-infra.md`](open-source-infra.md): read-only on the changed file list |
 
 `ci-frontend.yml` runs with `permissions: contents: read`; the job `audit` needs no secret. The tools of
-`ci-security.yml` (gitleaks 8.21.2, semgrep) that also scan the front are listed in `open-source-infra.md` (#80).
+`ci-security.yml` (gitleaks 8.21.2, semgrep) that also scan the front are listed in [`open-source-infra.md`](open-source-infra.md).
 
 ## Terraform for the front hosting
 
@@ -97,9 +97,9 @@ a managed certificate, an SSL policy, URL maps, a target proxy and forwarding ru
 | --- | --- | --- | --- |
 | Discord (`discord.com/oauth2/authorize`, and in an Activity the Discord client and its proxy `<app_id>.discordsays.com`) | the login, every Activity request | `client_id`, `state`, PKCE challenge, scope `identify` | none from our side (public client id); the code is exchanged by our function |
 | API Gateway (`*.gateway.dev`) | every request | `Authorization: Bearer <JWT>`, `X-Correlation-Id` | our session JWT, checked by the gateway |
-| Firestore, Identity Toolkit, Token Service (`*.googleapis.com`) **(#139)** | real-time listeners and Firebase sign-in | the user's Firebase token | custom token minted by `auth-discord`; Firestore rules decide the rest |
+| Firestore, Identity Toolkit, Token Service (`*.googleapis.com`) | real-time listeners and Firebase sign-in | the user's Firebase token | custom token minted by `auth-discord`; Firestore rules decide the rest |
 | Cloud CDN / the load balancer of the app | page, assets, `config.json`, tiles | nothing but the request | none (public static files) |
-| `sslip.io` (DNS only) | the hostname of the app | nothing: it resolves a name to the IP written in it | none; trade-off in `open-source-infra.md` (#80) |
+| `sslip.io` (DNS only) | the hostname of the app | nothing: it resolves a name to the IP written in it | none; trade-off in [`open-source-infra.md`](open-source-infra.md) |
 
 No analytics, no tracker, no third-party font or script is loaded: the page only fetches files from its own origin and the
 services above.
