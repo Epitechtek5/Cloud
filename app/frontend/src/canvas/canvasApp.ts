@@ -6,6 +6,7 @@ import { Controls, type StrokePhase } from './controls';
 import {
   clampViewport,
   inGrid,
+  prefetchMargin,
   screenToGrid,
   visibleTileRange,
   type Viewport,
@@ -15,7 +16,6 @@ import { CanvasTileSurface } from './surface';
 import { TileManager } from './tileManager';
 
 /** Tiles kept (and subscribed) beyond the visible ones, to hide loading while panning. */
-const PREFETCH_MARGIN = 1;
 const TILE_SETTLE_MS = 150;
 const TILE_GRACE_MS = 15_000;
 const MAX_PARKED_TILES = 64;
@@ -143,7 +143,7 @@ export class CanvasApp {
 
   private setViewport(vp: Viewport): void {
     this.vp = clampViewport(vp);
-    this.tiles.setVisible(visibleTileRange(this.vp, PREFETCH_MARGIN));
+    this.tiles.setVisible(visibleTileRange(this.vp, prefetchMargin(this.vp.scale)));
     this.hooks.onViewportChange(this.vp);
     this.requestDraw();
   }
