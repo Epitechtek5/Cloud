@@ -7,7 +7,7 @@ Le front s'exécute de deux façons avec le même code (`app/frontend`) :
 | Détection | pas dans une iframe, ou pas de `frame_id` | dans une iframe **et** `frame_id` présent (fourni par Discord) |
 | Login | redirect OAuth2 (code + PKCE) puis retour sur l'app | `sdk.authorize` → échange → `sdk.authenticate`, sans redirect |
 | Réseau | direct | passe par le proxy Discord (`<app_id>.discordsays.com`), voir mappings |
-| Token | en mémoire (jamais dans `localStorage`) | en mémoire |
+| Token | `sessionStorage` de l'onglet (#173) : survit à un rechargement, effacé à la fermeture de l'onglet et à la déconnexion ; jamais dans `localStorage` | en mémoire (Discord rejoue le handshake à chaque lancement) |
 
 Scope demandé : `identify` uniquement. Il y a **une application Discord par environnement** (dev et prd) : le `client_id` (public) est donc lu au runtime dans `/config.json` (`discordClientId`), jamais figé au build, puisque le même artefact est promu de dev vers prd. Application de dev actuelle : `1562814087900037260`.
 
@@ -91,6 +91,6 @@ Le temps réel Firestore passe par `fetch`/XHR (et WebChannel) vers `firestore.g
 
 - `state` aléatoire vérifié au retour (un callback non initié est rejeté avant tout appel réseau) ; PKCE S256 ; `state` et verifier à usage unique, supprimés aussi quand Discord renvoie `?error=`.
 - Dans l'Activity, `fetch` est résolu à chaque appel : `patchUrlMappings` remplace `window.fetch`, une référence prise avant contournerait le proxy.
-- Token jamais écrit dans `localStorage` ni `sessionStorage`.
+- Session web dans le `sessionStorage` de l'onglet, relue au chargement seulement si elle a la forme d'une session et n'a pas expiré ; jamais dans `localStorage`, un cookie ou l'URL. La session Firebase a la même portée (`browserSessionPersistence`) et la déconnexion la ferme aussi (`signOut`).
 - Scope minimal `identify` ; aucune clé ni secret côté front.
 - SDK Discord chargé à la demande, uniquement dans l'Activity.

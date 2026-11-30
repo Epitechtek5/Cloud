@@ -35,7 +35,7 @@ describe('WebAuth', () => {
     expect(await auth.restore()).toBeNull();
   });
 
-  it('completes the callback, cleans the URL and keeps the token in memory only', async () => {
+  it('completes the callback, cleans the URL and keeps the session for this tab only', async () => {
     const storage = memStore();
     storage.setItem('oauth.state', 'S');
     storage.setItem('oauth.verifier', 'V');
@@ -45,7 +45,7 @@ describe('WebAuth', () => {
     const body = JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body).toEqual({ code: 'abc', redirectUri: 'https://app.example/play', codeVerifier: 'V' });
     expect(replaceUrl).toHaveBeenCalledWith('/play?keep=1');
-    expect(storage.data.size).toBe(0); // state + verifier are single-use
+    expect([...storage.data.keys()]).toEqual(['auth.session']); // state + verifier are single-use
     expect(await auth.token()).toBe('jwt');
   });
 
@@ -87,7 +87,7 @@ describe('WebAuth', () => {
     const back = make(`https://app.example/play?code=abc&state=${state}`, storage);
     await back.auth.restore();
     expect(back.replaceUrl).toHaveBeenCalledWith('/play?debug=1&frame=x#spot');
-    expect(storage.data.size).toBe(0);
+    expect([...storage.data.keys()]).toEqual(['auth.session']); // nothing of the round trip is left
   });
 
   it('does not save OAuth parameters as the return location', async () => {
@@ -105,6 +105,62 @@ describe('WebAuth', () => {
     const { auth, redirect } = make('https://app.example/', storage);
     await expect(auth.login()).rejects.toThrow('QuotaExceededError');
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('a reload in the same tab restores a fresh session without going back to Discord', async () => {
+    const storage = memStore();
+    storage.setItem('oauth.state', 'S');
+    storage.setItem('oauth.verifier', 'V');
+    await make('https://app.example/?code=abc&state=S', storage).auth.restore();
+    const reloaded = make('https://app.example/', storage); // new page, same tab storage
+    const s = await reloaded.auth.restore();
+    expect(s?.user).toEqual({ id: '42', username: 'alice' });
+    expect(await reloaded.auth.token()).toBe('jwt');
+    expect(reloaded.fetchFn).not.toHaveBeenCalled();
+    expect(reloaded.redirect).not.toHaveBeenCalled();
+  });
+
+  it('drops a stored session that has expired or does not have the shape of one', async () => {
+    for (const raw of [
+      JSON.stringify({ token: 't', expiresAt: Date.now() - 1, user: { id: '1', username: 'u' } }),
+      JSON.stringify({ token: 't', expiresAt: Date.now() + 600_000, user: { id: 1 } }),
+      JSON.stringify({ token: 't', expiresAt: Date.now() + 600_000, user: { id: '1', username: 'u' }, firebaseToken: 7 }),
+      '{not json',
+      'null',
+    ]) {
+      const storage = memStore();
+      storage.setItem('auth.session', raw);
+      const { auth } = make('https://app.example/', storage);
+      expect(await auth.restore()).toBeNull();
+      expect(storage.getItem('auth.session')).toBeNull();
+    }
+  });
+
+  it('logout and an expired token() both clear the stored session', async () => {
+    const storage = memStore();
+    const fresh = { token: 't', expiresAt: Date.now() + 600_000, user: { id: '1', username: 'u' }, firebaseToken: 'fb' };
+    storage.setItem('auth.session', JSON.stringify(fresh));
+    const { auth } = make('https://app.example/', storage);
+    expect(await auth.restore()).toEqual(fresh);
+    auth.logout();
+    expect(storage.getItem('auth.session')).toBeNull();
+
+    storage.setItem('auth.session', JSON.stringify(fresh));
+    await auth.restore();
+    auth.session = { ...fresh, expiresAt: Date.now() + 10_000 }; // inside the safety margin
+    await expect(auth.token()).rejects.toMatchObject({ kind: 'login_required' });
+    expect(storage.getItem('auth.session')).toBeNull();
+  });
+
+  it('still logs in when the session cannot be stored', async () => {
+    const storage = memStore();
+    storage.setItem('oauth.state', 'S');
+    storage.setItem('oauth.verifier', 'V');
+    const set = storage.setItem;
+    storage.setItem = (k, v) => (k === 'auth.session' ? (() => { throw new Error('QuotaExceededError'); })() : set(k, v));
+    const { auth } = make('https://app.example/?code=abc&state=S', storage);
+    expect((await auth.restore())?.user.username).toBe('alice');
+    expect(await auth.token()).toBe('jwt');
   });
 
   it('token() requires a fresh session', async () => {
