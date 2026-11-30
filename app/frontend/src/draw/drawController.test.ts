@@ -24,13 +24,15 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('DrawController', () => {
-  it('paints optimistically and coalesces a stroke into one request', () => {
+  it('paints optimistically and sends nothing until the stroke ends, then the whole stroke in one request', () => {
     const { ctl, draw } = setup();
     ctl.paint([px(1), px(2)]);
     ctl.paint([px(3)]);
     expect(ctl.pending.size).toBe(3);
+    vi.advanceTimersByTime(60_000); // a long stroke: no timer sends it while the pointer is down
     expect(draw).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(100);
+    expect(ctl.pending.size).toBe(3); // and nothing expires before it is sent
+    ctl.flush();
     expect(draw).toHaveBeenCalledTimes(1);
     expect(draw.mock.calls[0]![0]).toHaveLength(3);
     expect(draw.mock.calls[0]![1]).toBe('b1');
@@ -204,6 +206,17 @@ describe('DrawController', () => {
     ctl.flush();
     vi.advanceTimersByTime(15_000);
     expect(draw).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the pixels of a stroke in progress when drawing is paused', () => {
+    const { ctl, draw, emitSession } = setup();
+    ctl.paint([px(1), px(2)]);
+    emitSession({ paused: true, clearedAt: 0 });
+    expect(ctl.pending.size).toBe(0);
+    emitSession({ paused: false, clearedAt: 0 });
+    ctl.flush(); // the stroke ends after the resume: nothing left to send
+    vi.runAllTimers();
+    expect(draw).not.toHaveBeenCalled();
   });
 
   it('drops the batches not sent yet when drawing is paused', () => {
