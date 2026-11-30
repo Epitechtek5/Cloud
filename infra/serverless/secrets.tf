@@ -4,7 +4,7 @@
 # each function to the secrets listed in its module's secret_env
 # (roles/secretmanager.secretAccessor on each of those secrets).
 locals {
-  secret_ids = toset(["discord-public-key", "discord-bot-token", "discord-oauth-client-secret"])
+  secret_ids = toset(["discord-public-key", "discord-bot-token", "discord-oauth-client-secret", "discord-alerts-webhook"])
 }
 
 data "google_secret_manager_secret" "this" {
