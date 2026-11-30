@@ -104,7 +104,7 @@ Definitions versioned in [`app/functions/commands/commands.json`](../app/functio
 | `/get` | `x`, `y` (centre, optional), `size` (`16..512`, optional) | everyone |
 | `/snapshot` | none | everyone (subject 3.2: only `/admin` is admin-only) |
 | `/admin pause` / `resume` / `clear` | none | Administrator |
-| `/admin ratelimit` | `user` (Discord user), `limit` (pixels per minute, `0..1000`) | Administrator |
+| `/admin ratelimit` | `user` (Discord user), `limit` (pixels per minute, `0..100000`) | Administrator |
 
 `default_member_permissions` only hides the command from non-admins in the Discord UI: guild admins can
 change it, so **the real authorization stays in the worker**. Colours are parsed with `parseColor`

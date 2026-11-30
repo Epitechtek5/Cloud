@@ -11,6 +11,9 @@ import { renderRegion } from "../lib/canvas.js";
 import { snowflakeTime } from "../lib/snowflake.js";
 import { isAdmin, requiresAdmin } from "./authorize.js";
 
+/** Highest per-user limit of /admin ratelimit, in pixels per minute. Same bound as `max_value` in commands/commands.json. */
+export const MAX_RATE_LIMIT = 100_000;
+
 export const REPLIES = Object.freeze({
   forbidden: "⛔ You are not allowed to use this command.",
   unknown: "Unknown command.",
@@ -114,8 +117,8 @@ async function admin(event, { store, publisher, correlationId, info }) {
     }
     case "ratelimit": {
       const { user, limit } = event.options;
-      if (typeof user !== "string" || !/^\d{5,25}$/.test(user) || !Number.isInteger(limit) || limit < 0 || limit > 1000)
-        return { content: "❌ Usage: /admin ratelimit user:<user> limit:<0..1000>." };
+      if (typeof user !== "string" || !/^\d{5,25}$/.test(user) || !Number.isInteger(limit) || limit < 0 || limit > MAX_RATE_LIMIT)
+        return { content: `❌ Usage: /admin ratelimit user:<user> limit:<0..${MAX_RATE_LIMIT}>.` };
       const reply = { content: `⏱️ <@${user}> can now draw ${limit} pixel(s) per minute.` };
       return (await store.setRateLimit(id, info, user, limit, reply)).reply;
     }
