@@ -18,4 +18,7 @@ regexes = [
   # scan; matched on the value rather than a fingerprint because fingerprints
   # contain the commit sha and break at squash. Approved in the review of #146.
   '''AIzaSyD14dgecoCySkrf8CdW0mqLB6LdTw51Lnc''',
+  # Same for the prd project (#161), same restrictions. Approved by the owner of
+  # #161 before the review.
+  '''AIzaSyDcZju3WAcM7eN0fBMl3Fg2wPq-ikXZ8h0''',
 ]

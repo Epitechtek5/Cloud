@@ -29,9 +29,12 @@ locals {
     discord-public-key          = "Discord application public key, verifies the Ed25519 signature of interactions"
     discord-bot-token           = "Discord bot token, used by the workers to post follow-ups"
     discord-oauth-client-secret = "Discord OAuth2 client secret of the web login"
+    # Incoming webhook of the team's alert channel (#75): anyone holding the URL
+    # can post there, so it is a secret like the others.
+    discord-alerts-webhook = "Discord webhook URL of the alert channel, used by the alert notifier"
   }
 
-  # Only where the runners cluster exists (dev). The names are the ones
+  # Only where the runners cluster exists (prd). The names are the ones
   # infra/foundation/runners_secrets.tf reads.
   runner_secrets = var.runners_enabled ? {
     arc-github-app-id              = "App id of the GitHub App the self-hosted runners register with (ARC)"

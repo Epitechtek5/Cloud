@@ -26,17 +26,17 @@ variable "cidr_block" {
 variable "runners_enabled" {
   type        = bool
   default     = false
-  description = "Create the GKE cluster of the self-hosted runners. Only one cluster serves CI (CI_RUNNER points to a single scale set), so only dev enables it"
+  description = "Create the GKE cluster of the self-hosted runners. Only one cluster serves CI (CI_RUNNER and CI_RUNNER_TRUSTED point to its two scale sets), so only prd enables it"
 }
 
 variable "runners_zone" {
   type        = string
   default     = ""
-  description = "Zone of the (zonal) runners cluster, e.g. europe-west1-b; required when runners_enabled"
+  description = "Zone of the (zonal) runners cluster, e.g. europe-west9-b; required when runners_enabled"
 
   validation {
     condition     = !var.runners_enabled || startswith(var.runners_zone, "${var.region}-")
-    error_message = "runners_zone must be a zone of var.region (e.g. europe-west1-b for europe-west1)."
+    error_message = "runners_zone must be a zone of var.region (e.g. europe-west9-b for europe-west9)."
   }
 }
 
@@ -78,6 +78,23 @@ variable "runners_max_nodes" {
   type        = number
   default     = 3
   description = "Maximum number of runner nodes, the hard ceiling of the fleet"
+}
+
+variable "runners_disk_size_gb" {
+  type        = number
+  default     = 50
+  description = "Boot disk size of every runner node, in GB (pd-balanced). Ephemeral runners keep nothing between jobs, so 50 GB is ample; the pools at their ceiling must fit in runners_ssd_quota_gb"
+
+  validation {
+    condition     = var.runners_disk_size_gb >= 20
+    error_message = "runners_disk_size_gb must be at least 20 GB (node image, runner image and one job workspace)."
+  }
+}
+
+variable "runners_ssd_quota_gb" {
+  type        = number
+  default     = 300
+  description = "Regional SSD_TOTAL_GB quota of the project (gcloud compute regions describe <region>). Only read by the runners_disk_quota check"
 }
 
 variable "runners_spot" {
@@ -122,5 +139,27 @@ variable "runners_max_runners" {
   validation {
     condition     = var.runners_max_runners >= var.runners_min_runners && var.runners_max_runners > 0
     error_message = "runners_max_runners must be positive and at least runners_min_runners."
+  }
+}
+
+variable "runners_trusted_max_nodes" {
+  type        = number
+  default     = 1
+  description = "Maximum number of nodes of the trusted node pool (jobs holding credentials, never shared with PR jobs). It scales from 0"
+
+  validation {
+    condition     = var.runners_trusted_max_nodes > 0
+    error_message = "runners_trusted_max_nodes must be positive."
+  }
+}
+
+variable "runners_trusted_max_runners" {
+  type        = number
+  default     = 2
+  description = "Maximum number of concurrent trusted runner pods (deploy build, release, architecture). An e2-standard-4 node holds 2"
+
+  validation {
+    condition     = var.runners_trusted_max_runners > 0
+    error_message = "runners_trusted_max_runners must be positive."
   }
 }
