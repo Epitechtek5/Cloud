@@ -2,6 +2,7 @@
 // `store.readRegion` of the command worker, `commands.js` is untouched.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { MAX_REGION_READS } from "../../src/lib/canvas.js";
 import { handleCommand } from "../../src/commands/commands.js";
 import { createTileBucket } from "../../src/tiles/bucket.js";
 import { createRasterRegionReader, regionPixels } from "../../src/tiles/region.js";
@@ -43,7 +44,7 @@ test("/get returns a PNG attachment of the region, from a raster plus the pixels
   assert.deepEqual(colourAt(png, 100, 200, 32, 101, 200), [255, 0, 0, 255], "from the new pixel");
   assert.deepEqual(colourAt(png, 100, 200, 32, 102, 200), [255, 255, 255, 255], "unpainted: background");
   assert.match(reply.content, /2 painted pixel/);
-  assert.deepEqual(w.px.queries, [{ tx: 0, ty: 0, sinceMs: 1000, clearedAt: 0 }], "only the pixels newer than the raster were read");
+  assert.deepEqual(w.px.queries, [{ tx: 0, ty: 0, sinceMs: 1000, clearedAt: 0, limit: MAX_REGION_READS }], "only the pixels newer than the raster were read, within the read budget");
 });
 
 test("a 512 region that is not aligned on the tiles reads its 9 tiles, each once, and no more", async () => {
@@ -65,6 +66,39 @@ test("a 512 region that is not aligned on the tiles reads its 9 tiles, each once
   assert.deepEqual(colourAt(png, 200, 200, 1, 700, 200), [2, 2, 2, 255]);
   assert.deepEqual(colourAt(png, 200, 200, 1, 200, 700), [3, 3, 3, 255]);
   assert.deepEqual(colourAt(png, 200, 200, 1, 600, 600), [4, 4, 4, 255]);
+});
+
+test("/get bounds the reads of tiles without a raster and says when the region is truncated", async () => {
+  // A 768 region covers 9 tiles; 3 of them hold 4 pixels, no raster anywhere (painted before the renderer was deployed).
+  const pixels = [];
+  for (const x0 of [0, 256, 512]) for (let i = 0; i < 4; i++) pixels.push({ x: x0 + i, y: 0, c: 0x010101, t: 10 + i });
+  const px = fakePixels(pixels);
+  const bucket = createTileBucket(fakeStorageBucket());
+  const readRegion = createRasterRegionReader({ bucket, readPixels: px.read, maxReads: 27 });
+
+  const region = await readRegion({ x0: 0, y0: 0, size: 768 });
+  assert.deepEqual(px.queries.map((q) => q.limit), Array(9).fill(3), "an equal share of maxReads per tile");
+  assert.equal(region.truncated, true);
+  assert.equal(region.pixels.length, 9, "what was read is still exact: the 3 oldest pixels of each tile");
+});
+
+test("/get does not report a truncation while every tile stays under its share", async () => {
+  const px = fakePixels([{ x: 1, y: 1, c: 0x010101, t: 10 }]);
+  const bucket = createTileBucket(fakeStorageBucket());
+  const readRegion = createRasterRegionReader({ bucket, readPixels: px.read, maxReads: 27 });
+  const region = await readRegion({ x0: 0, y0: 0, size: 768 });
+  assert.equal(region.truncated, false);
+  assert.equal(region.pixels.length, 1);
+});
+
+test("a truncated /get tells the user in Discord", async () => {
+  const storage = fakeStorageBucket();
+  const bucket = createTileBucket(storage);
+  const px = fakePixels([0, 1, 2, 3].map((i) => ({ x: i, y: 0, c: 0x010101, t: 10 + i })));
+  const store = { ...fakeStore({ session: { paused: false, clearedAt: 0 } }), readRegion: createRasterRegionReader({ bucket, readPixels: px.read, maxReads: 2 }) };
+  const { publisher } = fakePublisher();
+  const { reply } = await handleCommand(command("get", { options: { x: 8, y: 8, size: 16 } }), { store, publisher, config, correlationId: "corr-12345678" });
+  assert.match(reply.content, /too busy to read in full/);
 });
 
 test("/get never shows a pixel from before the last clear, raster or not", async () => {

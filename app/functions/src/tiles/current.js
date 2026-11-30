@@ -13,9 +13,11 @@ import { applyPixels, emptyRaster, isBlank, tileId, TILE_SIZE } from "./raster.j
 /**
  * Pixels of a tile written after `sinceMs` and after the last /admin clear,
  * oldest first. One query on the `(tile, t)` index, and only the new pixels.
+ * `limit` caps the documents read (a whole tile by default, which the renderer needs): /get passes a
+ * smaller share so a tile without a raster cannot cost 65 536 reads, and the oldest pixels come first.
  * @returns {Promise<Array<{ x: number, y: number, c: number, t: number }>>}  t in epoch ms, rounded down
  */
-export async function readTilePixels(db, { tx, ty, sinceMs, clearedAt }) {
+export async function readTilePixels(db, { tx, ty, sinceMs, clearedAt, limit = TILE_SIZE * TILE_SIZE }) {
   const { Timestamp } = await firestoreTypes();
   const snap = await db
     .collection(COLLECTIONS.pixels)
@@ -23,7 +25,7 @@ export async function readTilePixels(db, { tx, ty, sinceMs, clearedAt }) {
     .where("t", ">", Timestamp.fromMillis(sinceMs))
     .orderBy("t")
     .select("x", "y", "c", "t")
-    .limit(TILE_SIZE * TILE_SIZE)
+    .limit(limit)
     .get();
   const pixels = [];
   for (const doc of snap.docs) {
@@ -40,17 +42,18 @@ export async function readTilePixels(db, { tx, ty, sinceMs, clearedAt }) {
  * @param {number} options.tx
  * @param {number} options.ty
  * @param {number} options.clearedAt  epoch ms of the last /admin clear (0: never)
+ * @param {number} [options.limit]  most pixel documents to read, passed to `readPixels` (default: the reader's, a whole tile)
  * @returns {Promise<{ rgba: Uint8Array, version: number, stored: object | null, upToDate: boolean, blank: boolean }>}
  *   `version`: time of the newest pixel in `rgba` (0 when blank), rounded down;
  *   `upToDate`: the stored raster already is this image (nothing new to write), even if pixels were read
  */
-export async function currentTile({ bucket, readPixels, tx, ty, clearedAt }) {
+export async function currentTile({ bucket, readPixels, tx, ty, clearedAt, limit }) {
   const stored = await bucket.read(tx, ty);
   // A raster at least as old as the last clear shows erased pixels: start again from nothing.
   const base = stored && stored.version > clearedAt ? stored : null;
   const sinceMs = base ? base.version : clearedAt;
 
-  const pixels = await readPixels({ tx, ty, sinceMs, clearedAt });
+  const pixels = await readPixels(limit === undefined ? { tx, ty, sinceMs, clearedAt } : { tx, ty, sinceMs, clearedAt, limit });
   const rgba = base ? base.rgba : emptyRaster();
   const changed = applyPixels(rgba, pixels);
 

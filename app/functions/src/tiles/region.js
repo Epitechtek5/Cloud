@@ -2,7 +2,11 @@
 // the grid, with the same contract as `readRegion` of lib/canvas.js (which
 // reads at most `MAX_REGION_READS` pixel documents) but from `raster + new
 // pixels` (current.js). A tile that was painted a lot costs one PNG and a few new
-// documents, and the region is never truncated.
+// documents. A tile without a raster (painted before the renderer was deployed,
+// or rendered late) falls back to reading its pixels, so the reads are bounded
+// like `readRegion`: each tile gets an equal share of `MAX_REGION_READS`, and the
+// region is `truncated` when a tile reaches it.
+import { MAX_REGION_READS } from "../lib/canvas.js";
 import { tilesOfRect } from "../lib/grid.js";
 import { mapLimit } from "./bucket.js";
 import { currentTile } from "./current.js";
@@ -13,17 +17,27 @@ import { colorAt, parseTile, pixelOffset, TILE_SIZE } from "./raster.js";
  * @param {{ read: Function }} deps.bucket  src/tiles/bucket.js
  * @param {Function} deps.readPixels  current.js `readTilePixels`, bound to Firestore
  * @param {number} [deps.concurrency]
+ * @param {number} [deps.maxReads]  pixel documents one region may read in all (default MAX_REGION_READS)
  * @returns {(region: { x0: number, y0: number, size: number, clearedAt?: number }) => Promise<{ pixels: Array<{ x: number, y: number, c: number }>, truncated: boolean }>}
  */
-export function createRasterRegionReader({ bucket, readPixels, concurrency = 9 }) {
+export function createRasterRegionReader({ bucket, readPixels, concurrency = 9, maxReads = MAX_REGION_READS }) {
   return async function readRegion({ x0, y0, size, clearedAt = 0 }) {
     const tiles = tilesOfRect(x0, y0, size, size).map(parseTile);
+    const limit = Math.max(1, Math.floor(maxReads / tiles.length));
+    let truncated = false;
+    // The query keeps only `t > max(version, clearedAt)`, so every document read is visible: reaching
+    // the limit means the tile has more new pixels than its share.
+    const read = async (query) => {
+      const pixels = await readPixels(query);
+      if (pixels.length >= limit) truncated = true;
+      return pixels;
+    };
 
     const perTile = await mapLimit(tiles, concurrency, async ({ tx, ty }) => {
-      const { rgba } = await currentTile({ bucket, readPixels, tx, ty, clearedAt });
+      const { rgba } = await currentTile({ bucket, readPixels: read, tx, ty, clearedAt, limit });
       return regionPixels(rgba, tx, ty, { x0, y0, size });
     });
-    return { pixels: perTile.flat(), truncated: false };
+    return { pixels: perTile.flat(), truncated };
   };
 }
 

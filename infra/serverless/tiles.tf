@@ -61,10 +61,10 @@ module "tile_renderer" {
   # Spread over hot tiles, bounded for the budget.
   max_instances = 10
 
+  # Waits for the build IAM bindings to propagate, like every other function (#138): depending on the
+  # bindings themselves would let a fresh deploy start the build before its account has the permissions.
   depends_on = [
-    google_project_iam_member.functions_build_logs,
-    google_project_iam_member.functions_build_sources,
-    google_artifact_registry_repository_iam_member.functions_build,
+    time_sleep.functions_build_iam,
   ]
 }
 

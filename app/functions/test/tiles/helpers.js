@@ -52,11 +52,12 @@ export function fakeStorageBucket() {
 export function fakePixels(initial = []) {
   const docs = [...initial];
   const queries = [];
-  const read = async ({ tx, ty, sinceMs, clearedAt }) => {
-    queries.push({ tx, ty, sinceMs, clearedAt });
+  const read = async ({ tx, ty, sinceMs, clearedAt, limit = Infinity }) => {
+    queries.push({ tx, ty, sinceMs, clearedAt, ...(limit === Infinity ? {} : { limit }) });
     return docs
       .filter((p) => Math.floor(p.x / 256) === tx && Math.floor(p.y / 256) === ty && p.t > sinceMs && p.t > clearedAt)
-      .sort((a, b) => a.t - b.t);
+      .sort((a, b) => a.t - b.t)
+      .slice(0, limit);
   };
   return {
     docs,
