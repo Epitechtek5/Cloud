@@ -25,15 +25,31 @@ which is checked by the timed rehearsal (last section).
 
 | # | Subject 5.3 asks | What we show | Detail |
 | --- | --- | --- | --- |
-| 1 | From the IDE to production: PR, review, merge, release tag, deploy dev then prd, signed commits | a real PR with its checks and review, the `dev` deploy, the release PR into `main`, the tag, the `prd` deploy behind its required reviewers, `git log --format='%h %G? %an %s'` showing `G` | front runbook §3 (≈ 2 min); pipeline table of [`infra.md`](infra.md); [`ci/release.md`](ci/release.md) |
+| 1 | From the IDE to production: PR, review, merge, release tag, deploy dev then prd, signed commits | a real PR with its checks and review, the `dev` deploy, the release PR into `main`, the tag, the `prd` deploy behind its required reviewers, the signatures (see [Signed commits](#signed-commits)) | front runbook §3 (≈ 2 min); pipeline table of [`infra.md`](infra.md); [`ci/release.md`](ci/release.md) |
 | 2 | Self-hosted runners up and used | Actions → *Runners*, a job log naming a runner of the scale set, the pod appearing for the job and disappearing after it | infra runbook; [`ci/self-hosted-runners.md`](ci/self-hosted-runners.md) |
 | 3 | The app live on **prd** | Discord commands (`/draw`, `/get`, `/snapshot`, `/admin …`), the web app and the Activity in real time, a large grid, the brush, the inspection of a pixel | functions runbook §1 (≈ 5 min), front runbook §1 (≈ 5 min) |
-| 4 | Scaling | runner **nodes** added then removed, serverless instances and queue backlog on the dashboards, under the load test | functions runbook §2 (≈ 3 min); infra runbook (nodes); load test of #76 |
+| 4 | Scaling | runner **nodes** added then removed, serverless instances and queue backlog on the dashboards, under the load test | functions runbook §2 (≈ 3 min); nodes: the `runners-load` workflow and the [Cluster and runners dashboard](observability.md#cluster-and-runners-dashboard-72) (until the infra runbook of #83 lands); [`load-testing.md`](load-testing.md) |
 | 5 | Security: least privilege, private functions and buckets, secrets, HTTPS, WIF, Discord signature | a 401 on a bad Discord signature, no function callable without the gateway, private buckets and Firestore refusing a write, keyless CI with the isolation proof | functions runbook §3 (≈ 3 min), front runbook §2 (≈ 4 min), infra runbook; [`infra-security.md`](infra-security.md) |
-| 6 | Monitoring, logs, traces, one alert | follow one correlation id from the Discord command to the Firestore write, then trigger one alert and show it arrive | functions runbook §4 (≈ 3 min), front runbook §4 (≈ 2 min); alerts of #75 |
+| 6 | Monitoring, logs, traces, one alert | follow one correlation id from the Discord command to the Firestore write, then trigger one alert and show it arrive | functions runbook §4 (≈ 3 min), front runbook §4 (≈ 2 min); [Alerting](observability.md#alerting-75), `scripts/test-alert-discord.sh` |
 
 Between the points, keep the architecture diagram ([`architecture.md`](architecture.md)) at hand: the jury evaluates
 it, and it must match what is deployed.
+
+## Signed commits
+
+Every member signs their commits (GPG). The PR branches keep them as written; a merge into `dev` or `main` is a
+**squash**, so the commit that lands there is a new one, created and signed by GitHub with its own web-flow key. Locally,
+`git log --format='%h %G? %an %s'` therefore shows `E` on `dev` (signature valid, but GitHub's key is not in the local
+keyring), not `G`. What to show:
+
+- on GitHub, the **Verified** badge of the commits of `dev`, `main` and of a PR branch;
+- from the terminal, GitHub's own check of a commit:
+  `gh api repos/Epitechtek5/Cloud/commits/<sha> -q '.commit.verification | "\(.verified) \(.reason)"'` (`true valid`);
+- the members' own signatures, on a PR branch: `git log origin/<branch> --format='%h %G? %an %s'` shows `G` for the
+  commits of the person who has the key.
+
+Answer for "GPG-signed commits for every member" (subject 5.6): each member's commits are signed on their PR branches,
+and what reaches `dev` and `main` is signed by GitHub on the merge of a reviewed PR.
 
 ## Who shows what
 
@@ -57,14 +73,21 @@ runbook. This list is what is shared, to tick at D-7, D-1 and one hour before.
 **Environment**
 
 - [ ] The last release tag is deployed on **prd** and the `deploy` run is green, including the smoke tests.
-- [ ] Both stacks of prd have `No changes` on a plan (`ci-terraform` comments the plan of both environments on each PR).
-- [ ] The repository is **private** (the subject asks for it; check *Settings → General → Danger zone*). Instructor access
-  is still granted ([`infra/access/README.md`](../infra/access/README.md), "Checks").
+- [ ] The two stacks the pipeline applies on prd (`foundation` and `serverless`) have `No changes` on a plan (`ci-terraform`
+  comments their plan for both environments on each PR). `access` and `billing` are applied by hand ([`infra.md`](infra.md)).
+- [ ] The repository is **public**, a team decision that departs from the subject (which asks for a private one): be ready
+  to explain it. What it implies is handled: no secret in the repository (gitleaks blocks a PR), team emails kept out of
+  the tfvars ([`infra/access/README.md`](../infra/access/README.md)), fork PRs gated before they reach the self-hosted
+  runners ([`ci/self-hosted-runners.md`](ci/self-hosted-runners.md)). Instructor access is still granted
+  ([`infra/access/README.md`](../infra/access/README.md), "Checks").
 - [ ] Budgets and their alerts are active ([`infra/billing/README.md`](../infra/billing/README.md)); the current spend is
   known before the defense, not discovered during it.
-- [ ] The self-hosted runners are up, `CI_RUNNER` points to them (and back to `ubuntu-latest` after any destroy of dev).
-- [ ] The Discord applications (prd): interactions endpoint URL, OAuth2 redirect, Activity URL mappings and the slash
-  commands registered (details in the functions and front runbooks).
+- [ ] The self-hosted runners (cluster in **prd** since #55) are up, and `CI_RUNNER` and `CI_RUNNER_TRUSTED` point to
+  them (`scripts/switch-runners.sh self-hosted`). A destroy of dev no longer touches the CI; a destroy of prd does
+  ([`reproducibility.md`](reproducibility.md)).
+- [ ] The Discord application (one for dev and prd, #161): its interactions endpoint URL points to **prd** (an application
+  has only one), OAuth2 redirects, Activity URL mappings, and the slash commands registered (details in the functions and
+  front runbooks).
 - [ ] The canvas is not paused, the dead-letter queues are empty, something recognisable is drawn near the coordinates
   the demo uses.
 - [ ] Dashboards, Logs Explorer and Cloud Trace of prd are open in tabs; the alert channel receives test messages.

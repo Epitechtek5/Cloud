@@ -1,8 +1,9 @@
 # Documentation
 
 Map of every document, by what you want to do. The root [`README.md`](../README.md) gives the overview, how to bootstrap,
-deploy and destroy; this page tells where each subject is explained in depth. Each track keeps its documents next to
-its code and owns their accuracy.
+deploy and destroy; this page tells where each subject is explained in depth. Each track owns the accuracy of its
+documents: most are in `docs/`, and a few READMEs sit next to the code they describe (`infra/*/README.md`,
+`app/frontend/README.md`).
 
 ## Start here
 
@@ -25,6 +26,7 @@ its code and owns their accuracy.
 | [`ci/branch-protection.md`](ci/branch-protection.md), [`ci/release.md`](ci/release.md), [`ci/security.md`](ci/security.md), [`ci/dependency-audit.md`](ci/dependency-audit.md) | Branch rules and `ci-gate`, releases, secret scanning and SAST, the `npm audit` exceptions |
 | [`../infra/access/README.md`](../infra/access/README.md), [`../infra/billing/README.md`](../infra/billing/README.md) | Keyless authentication and roles of the pipeline, budgets |
 | [`open-source-infra.md`](open-source-infra.md) | Third-party components of the track |
+| [`load-testing.md`](load-testing.md) | Load tests: runner pool scaling (`runners-load`) and `POST /pixels` through the gateway (k6), with results |
 | [`hands-on-1-terraform.md`](hands-on-1-terraform.md) | The course exercise the foundation started from |
 
 ## Cloud functions track
@@ -56,7 +58,7 @@ its code and owns their accuracy.
 | [`defense.md`](defense.md) | Master runbook: order of the demo, who shows what, team checklist, rehearsal |
 | [`defense-functions.md`](defense-functions.md), [`defense-front.md`](defense-front.md) | Detailed runbooks of the functions and front parts |
 | `defense-infra.md` | Detailed runbook of the infra part (#83) |
-| [`architecture.md`](architecture.md) | The architecture diagram and how it is produced |
+| [`architecture.md`](architecture.md) | The architecture diagram and how it is produced (icons: [`architecture/icons/README.md`](architecture/icons/README.md)) |
 
 ## Keeping the documentation true
 

@@ -59,10 +59,13 @@ You need **Owner** on the GCP project, `gcloud`, `terraform` (>= 1.9) and the Gi
 1. Create the state bucket: `scripts/bootstrap-state-bucket.sh <project_id> huiledecloud-<env>-tfstate`.
 2. Apply `infra/access` (identities, WIF, people) and publish the GitHub variables; the commands and the
    `local.tfvars` to fill in are in [`infra/access/README.md`](infra/access/README.md) ("Apply", "New project").
-3. Add the values of the Discord secrets (`discord-public-key`, `discord-bot-token`, `discord-oauth-client-secret`); a
-   function cannot start while its secret has no version
-   ([`infra/serverless/README.md`](infra/serverless/README.md), "Secrets").
-4. Apply `infra/billing` for the budget ([`infra/billing/README.md`](infra/billing/README.md)).
+3. Add the values of the secrets (`discord-public-key`, `discord-bot-token`, `discord-oauth-client-secret`,
+   `discord-alerts-webhook`); a function cannot start while its secret has no version
+   ([`infra/serverless/README.md`](infra/serverless/README.md), "Secrets"). The containers are in `infra/access`, so the
+   values survive a destroy.
+4. Enable Firebase and its Authentication on the project, and create the restricted `front-firebase` key
+   ([`infra/serverless/README.md`](infra/serverless/README.md), "Firebase sign-in"); its value goes in `firebase_api_key`.
+5. Apply `infra/billing` for the budget ([`infra/billing/README.md`](infra/billing/README.md)).
 
 Everything else is applied by the pipeline: a first deploy takes about 15 minutes, and the managed certificate of the
 front can take up to an hour to become active ([`docs/reproducibility.md`](docs/reproducibility.md)).
@@ -89,8 +92,9 @@ the state bucket, the front IP and the secret containers stay on purpose:
 gh workflow run destroy.yml --ref dev -f env=dev -f confirm=destroy-dev
 ```
 
-While dev is destroyed the PR checks cannot use the self-hosted runners: set `CI_RUNNER` back to `ubuntu-latest`
-([`docs/reproducibility.md`](docs/reproducibility.md)).
+The self-hosted runners live in **prd**: destroying dev does not touch the CI. Destroying prd removes them, so switch the
+CI to GitHub-hosted runners first (`scripts/switch-runners.sh github-hosted`, see
+[`docs/ci/self-hosted-runners.md`](docs/ci/self-hosted-runners.md#bootstrap-exception-the-jobs-that-create-or-destroy-the-cluster)).
 
 ## Documentation
 

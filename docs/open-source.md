@@ -10,6 +10,7 @@ the entry point, the shared rules, and the check that nothing is missing.
 | Infra | [`open-source-infra.md`](open-source-infra.md) | GitHub Actions, Helm charts and images of the runners, Terraform providers, CI tools installed by the workflows, scripts, external services (sslip.io, Anthropic API) |
 | Cloud functions | [`open-source-functions.md`](open-source-functions.md) | runtime and development libraries of `app/functions`, tools run by `npx`, the emulator |
 | Front | [`open-source-frontend.md`](open-source-frontend.md) | runtime and build libraries of `app/frontend`, services the browser talks to |
+| Load tests | [`load-testing.md`](load-testing.md), "Open-source entries" | k6, run from the operator's machine only (not in the repository or any pipeline) |
 | Shared | this page, below | what no track owns: the tests of the Firestore rules |
 
 ## Rules every component follows
