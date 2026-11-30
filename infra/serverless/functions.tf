@@ -62,6 +62,8 @@ module "discord_proxy" {
   # Discord waits 3 s: the proxy only verifies, publishes and answers.
   timeout_seconds = 10
   max_instances   = 5
+  # A cold start takes 4 to 7 s, past Discord's 3 s (#171): one warm instance on prd.
+  min_instances = var.discord_proxy_min_instances
 
   depends_on = [
     google_service_account.gateway,
