@@ -27,7 +27,7 @@ The front is only as live as the services behind it. Check each line before rely
 | Front served on prd (§2) | `infra/serverless` applied on prd (bucket, load balancer, certificate, gateway) | `TODO(prd)`: confirm the first prd deploy ran; `app_url` and `frontend_ip` come from its outputs |
 | Login (§1, §2) | prd Discord application: `discord_client_id`, `auth_discord_redirect_uris` (= `$APP/`) in `infra/serverless/prd.tfvars`, versions of the `discord-oauth-client-secret` secret | `TODO(prd)`: `prd.tfvars` has no `discord_client_id` yet, so `auth-discord` is not deployed on prd |
 | Real time (§1) | `auth_discord_firebase_custom_token = true`, Firebase Authentication enabled, `firebase_api_key` in the tfvars | **dev**: done (#146). `TODO(prd)`: `prd.tfvars` still has neither; off by default, `config.json` warns while the key is empty |
-| The front talks to GCP instead of the mock | #139 (GCP adapter of the front) | not merged (PR open) |
+| The front talks to GCP instead of the mock | #139 (GCP adapter of the front) | merged into `dev` (the mock is only in local builds, `__BACKEND__ === 'mock'`). `TODO(prd)`: on prd once a release tag has deployed it |
 | Brush, inspection, rejections | #126 to #128 (command worker, draw worker, `POST /pixels` and `GET /pixels/{x}/{y}`) | merged into `dev`: the gateway routes are live there. `TODO(prd)`: on prd once a release tag has deployed them |
 | Fast loading of a large grid | #68 (tile rasters, `/tiles/*` route) | not merged (PR #143); without it every tile is rebuilt from Firestore (`/tiles/*` answers 404, the front falls back, but slower and costlier) |
 | `X-Correlation-Id` in logs and traces (§4) | #131 (tracing), #132 / #133 (functions docs: [`defense-functions.md`](defense-functions.md), [`observability.md`](observability.md)) | merged into `dev` |
@@ -118,7 +118,7 @@ from the dev run to the tag run.
 
 The front has no telemetry of its own (no analytics, no browser tracing): it **originates the correlation id**.
 
-1. DevTools → Network → click a `POST /pixels` (brush stroke) → *Request Headers* → `X-Correlation-Id: <uuid>`. The same header is sent on `POST /auth/discord`, and on every gateway call once #139 is merged (a fresh `crypto.randomUUID()` per request).
+1. DevTools → Network → click a `POST /pixels` (brush stroke) → *Request Headers* → `X-Correlation-Id: <uuid>`. The same header is sent on `POST /auth/discord` and on every gateway call (a fresh `crypto.randomUUID()` per request, `app/frontend/src/backend/gcp/api.ts`).
 2. The proxy answers with the same header and copies the id into its logs and into the `pixel.draw` event.
 3. Logs Explorer on `$PRD`: `jsonPayload.correlation_id="<uuid>"` → lines of `draw-proxy` and `draw-worker`; open a line → *View trace details* → one Cloud Trace waterfall from the gateway to the Firestore transaction (#131, [observability.md](observability.md)).
 4. If a brush stroke seems lost, this is how to tell where it stopped: no line = the gateway refused it (401, check the token age); proxy line only = the queue; worker line with `rate_limited` or `paused` = a legitimate rejection the front shows.
