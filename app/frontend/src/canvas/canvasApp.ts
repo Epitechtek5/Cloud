@@ -53,6 +53,9 @@ export class CanvasApp {
       () => this.requestDraw(),
       (d) => this.draw.onDelta(d),
     );
+    // Lives as long as the page, like the app itself. The tiles wait for its first snapshot: until then the
+    // time of the last clear is unknown and a tile could replay the pixels it erased.
+    backend.realtime.subscribeSession((s) => this.tiles.setClearedAt(s.clearedAt));
     this.tools.subscribe(() => {
       canvas.style.cursor = this.tools.tool === 'brush' ? 'crosshair' : 'default';
       this.requestDraw();

@@ -254,6 +254,9 @@ HELM_DRIVER=configmap helm -n arc-runners list          # installed scale sets (
 kubectl get nodes -L purpose                            # ci-runners and, while a trusted job runs, ci-runners-trusted
 ```
 
+- **Watch**: the cluster dashboard (`cluster_dashboard_url` output of `infra/foundation`) shows the jobs, the runner
+  pods, the nodes per pool and the autoscaler decisions; the runner and ARC logs are searchable in Cloud Logging. Queries
+  and the `runners-load` demo: [observability.md](../observability.md#cluster-and-runners-dashboard-72).
 - **Scale**: change `runners_max_runners` (and `runners_max_nodes` first, see the sizing note in
   `k8s/runners/runner-set-values.yaml`) in the tfvars, then release.
 - **Upgrade ARC or the runner**: bump `runners_arc_version` (both charts move together) or the image tag in

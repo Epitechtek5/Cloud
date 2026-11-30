@@ -1,0 +1,18 @@
+# Set by Terraform (infra/foundation/monitoring.tf).
+
+# Name of the container port exposed by the ARC controller and by every
+# listener when the controller chart has a `metrics` block
+# (k8s/runners/controller-values.yaml). ARC hardcodes this name.
+port: metrics
+
+# How often the collectors scrape the pods. The dashboard aligns on 60s, and a
+# demo job holds its runner for minutes: a shorter interval would only double
+# the billed samples.
+interval: 60s
+
+# Series kept, by metric name. Managed Prometheus bills every sample ingested:
+# the job duration histograms (one series per job name, event and bucket, about
+# 45 buckets) and the Go runtime metrics would be thousands of series for
+# charts nobody reads. Kept: the gauges and counters of the listener and the
+# ephemeral runner counts of the controller.
+keep: gha_(assigned_jobs|running_jobs|busy_runners|idle_runners|desired_runners|registered_runners|min_runners|max_runners|started_jobs_total|completed_jobs_total|controller_(pending|running|failed)_ephemeral_runners|controller_running_listeners)

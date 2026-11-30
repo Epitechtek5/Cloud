@@ -68,6 +68,11 @@ locals {
     [for c in google_monitoring_notification_channel.email : c.id],
   )
 
+  # Container owned by infra/access (persistent.tf). Named here rather than read
+  # with a data source: a plan must not fail before infra/access is applied
+  # (the check below warns instead); the apply does, on the IAM binding.
+  alert_webhook_secret = "discord-alerts-webhook"
+
   # Cloud Monitoring's service agent publishes the notifications on the topic.
   monitoring_agent = "service-${data.google_project.this.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
 
@@ -103,7 +108,7 @@ module "alert_notifier" {
   # revision cannot start on a secret without a version, and the alerting must
   # deploy on a fresh environment. Without a version, alerts wait in the DLQ.
   environment_variables = {
-    ALERT_WEBHOOK_SECRET = data.google_secret_manager_secret.this["discord-alerts-webhook"].secret_id
+    ALERT_WEBHOOK_SECRET = local.alert_webhook_secret
     ALERT_ENV            = var.env
   }
 
@@ -120,9 +125,23 @@ module "alert_notifier" {
 # This secret only, not project-wide access.
 resource "google_secret_manager_secret_iam_member" "alert_notifier_webhook" {
   project   = var.project_id
-  secret_id = data.google_secret_manager_secret.this["discord-alerts-webhook"].secret_id
+  secret_id = local.alert_webhook_secret
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${module.alert_notifier.service_account_email}"
+}
+
+# A missing container is a warning at plan time, not an error: the PR that adds
+# it is planned before infra/access is applied.
+check "alert_webhook_secret" {
+  data "google_secret_manager_secret" "alert_webhook" {
+    project   = var.project_id
+    secret_id = local.alert_webhook_secret
+  }
+
+  assert {
+    condition     = data.google_secret_manager_secret.alert_webhook.secret_id == local.alert_webhook_secret
+    error_message = "Secret ${local.alert_webhook_secret} not found: apply infra/access first, then add the Discord webhook URL as its value (docs/observability.md, Alerting)."
+  }
 }
 
 # --- Notification channels ------------------------------------------------------

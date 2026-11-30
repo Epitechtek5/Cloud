@@ -10,3 +10,14 @@ resources:
     memory: 128Mi
   limits:
     memory: 256Mi
+
+# Prometheus metrics (#72). The controller exposes gha_controller_* (pending,
+# running, failed ephemeral runners) and starts every listener with
+# gha_* (assigned and running jobs, busy and idle runners). Both containers
+# get a port named `metrics`, scraped by the PodMonitoring of the arc-systems
+# namespace (k8s/runners/arc-metrics, docs/observability.md). Without this
+# block the chart passes --metrics-addr=0 and nothing is exposed.
+metrics:
+  controllerManagerAddr: ":8080"
+  listenerAddr: ":8080"
+  listenerEndpoint: "/metrics"

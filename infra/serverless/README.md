@@ -71,6 +71,11 @@ browser / Discord proxy ──HTTPS──> global external Application LB (manag
   destroy and redeploy ([docs/reproducibility.md](../../docs/reproducibility.md)).
 - **Tiles** (open question A, #68): `local.frontend_tiles_backend` adds a `/tiles/*` route to a backend service
   (serverless NEG of the tile-reader, ingress `internal-and-cloud-load-balancing`) on the same origin and CDN.
+- **Why not Firebase Hosting?** It is the obvious host for a Firebase app, but Terraform cannot upload the files of a
+  release (the provider creates the site, not its content: files go through the Firebase CLI or REST API), and its
+  rewrites to a function or a Cloud Run service need that service to accept unauthenticated calls, which subject 3.4
+  forbids (every function stays private behind the gateway). A private bucket behind a load balancer and Cloud CDN is
+  deployable by the same Terraform run as the rest, and exposes no function.
 - **API** (#60): `apiBase` is the URL of the API Gateway (`local.gateway_url`); `var.api_base_url` overrides it.
 
 ## Firebase sign-in
