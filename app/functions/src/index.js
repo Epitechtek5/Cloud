@@ -28,6 +28,8 @@ import { createTileRenderer } from "./tiles/renderer.js";
 import { createTileState } from "./tiles/state.js";
 import { readSession } from "./lib/canvas.js";
 
+import { createAlertNotifier, createWebhookPoster } from "./alerts/notifier.js";
+
 import { authDiscord as authDiscordHandler } from "./auth-discord/handler.js";
 
 export const authDiscord = tracedHttp("POST /auth/discord", authDiscordHandler);
@@ -172,4 +174,19 @@ export function tileRenderer(req, res) {
     });
   }
   return tileRendererHandler(req, res);
+}
+
+// Alert notifier (#75), pushed by monitoring.alert.sub: Cloud Monitoring
+// publishes each incident there, the notifier posts it to the team's Discord
+// channel. The webhook URL is read from Secret Manager at the first alert (not
+// at start), so the function deploys before the secret has a version; until
+// then every alert is retried, then kept in monitoring.alert.dlq.sub.
+let alertNotifierHandler;
+export function alertNotifier(req, res) {
+  alertNotifierHandler ??= createAlertNotifier({
+    getWebhookUrl: () => secrets.get(process.env.ALERT_WEBHOOK_SECRET ?? "discord-alerts-webhook"),
+    post: createWebhookPoster(),
+    env: process.env.ALERT_ENV,
+  });
+  return alertNotifierHandler(req, res);
 }

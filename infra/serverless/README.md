@@ -264,7 +264,8 @@ and the snapshots bucket refuses `force_destroy`, so `destroy.yml` stops there u
 printf '%s' "$VALUE" | gcloud secrets versions add discord-public-key --project <project_id> --data-file=-
 ```
 
-`discord-public-key`, `discord-bot-token`, `discord-oauth-client-secret`: never in tfvars. Their containers belong to
+`discord-public-key`, `discord-bot-token`, `discord-oauth-client-secret`, `discord-alerts-webhook` (the Discord
+webhook URL of the alert channel, #75): never in tfvars. Their containers belong to
 `infra/access` (`persistent.tf`): this stack only reads them, so `destroy.yml` keeps the containers and their values,
 and the next apply needs no manual step.
 

@@ -1,7 +1,8 @@
 # Observability
 
 Subject 04, C08. Two dashboards, both as code and applied by the pipeline: the serverless application (#73, below) and
-the runners cluster with its node autoscaling ([#72](#cluster-and-runners-dashboard-72)).
+the runners cluster with its node autoscaling ([#72](#cluster-and-runners-dashboard-72)), and the alerting of both
+([#75](#alerting-75)), routed to Discord.
 
 ## Application dashboard (#73)
 
@@ -215,3 +216,70 @@ listener and the controller stay searchable after the pod is gone. Queries for L
   controller had its metrics flags: delete them, the controller recreates them with the metrics port
   (`kubectl -n arc-systems delete pod -l app.kubernetes.io/component=runner-scale-set-listener`). Check the scrape
   with `kubectl -n arc-systems describe podmonitoring arc`.
+
+## Alerting (#75)
+
+"Monitoring without alerting is logging that no one reads" (C08 §7). Alert policies as code in
+`infra/serverless/alerting.tf`, applied with the stack on dev and prd, routed to the team's **Discord** channel.
+
+```
+alert policy ─▶ notification channel (Pub/Sub) ─▶ monitoring.alert ─▶ monitoring.alert.sub (retry, DLQ)
+                                                                          └─▶ alert-notifier ─▶ Discord webhook
+```
+
+- Cloud Monitoring has no Discord channel, and its webhook channel sends a JSON body Discord refuses. The policies
+  therefore notify a **Pub/Sub channel**, and the `alert-notifier` function (`app/functions/src/alerts/notifier.js`)
+  posts each incident as an embed: red/orange/yellow by severity while it fires, green once resolved, with the
+  runbook of the policy ("First actions") and a link to the incident. It never pings anyone.
+- `monitoring.alert` is a channel of the catalog like the others: an alert that cannot be posted is retried, then
+  kept 14 days in `monitoring.alert.dlq.sub`. Nothing is lost.
+- The webhook URL is a credential (anyone holding it can post): it is the `discord-alerts-webhook` secret, whose
+  container belongs to `infra/access`. The notifier reads it at the first alert, so the function deploys before the
+  secret has a version; until then the alerts wait in the DLQ.
+- `alert_emails` (`TF_VAR_alert_emails`, not in the tfvars of this public repository) adds an email channel to every
+  policy: the fallback if the Discord path itself is broken.
+
+### Setup (once per environment)
+
+1. Discord: *Server Settings → Integrations → Webhooks → New Webhook*, pick the alert channel, *Copy Webhook URL*.
+2. `terraform -chdir=infra/access apply` (creates the `discord-alerts-webhook` container), then add the value:
+   `printf '%s' "$WEBHOOK_URL" | gcloud secrets versions add discord-alerts-webhook --project <project_id> --data-file=-`
+3. Deploy (pipeline). Check the path: `scripts/test-alert-discord.sh <project_id>` posts a test incident within seconds,
+   `--resolved` its closing message.
+
+### Policies
+
+Thresholds are the variable `alert_thresholds` (`alerting.tf`), set per environment in `<env>.tfvars`: low on dev so
+that each alert can be triggered on purpose.
+
+| Policy | Kind | Condition (dev / prd) | Trigger it on purpose |
+| --- | --- | --- | --- |
+| Functions: error rate | application | > 3 / 10 ERROR lines of a function in 5 min (`function_errors` log metric) | `scripts/demo-dlq-failure.sh <project_id>`: 5 refused deliveries |
+| Proxies: acknowledgement latency | application | p95 of `draw-proxy` / `discord-proxy` > 2000 ms for 5 min (Discord gives up at 3 s) | lower `proxy_latency_p95_ms` below the cold-start latency, then draw after a pause |
+| Queues: backlog not drained | application | oldest unacked message of a pushed subscription > 120 / 300 s for 5 min | pause the worker: `gcloud pubsub subscriptions modify-push-config pixel.draw.sub --push-endpoint=""` (now a pull subscription), draw, wait; the next apply restores the push |
+| **DLQ: dead-lettered messages** | application | any message in a `<channel>.dlq.sub` | `scripts/demo-dlq-failure.sh <project_id>` (**the defense alert**) |
+| Functions: saturation | resource | p99 memory > 85 % for 5 / 10 min, or > 1 / 20 requests refused with 429 (max instances) in 5 min | a brush burst or the load test (#76) on dev: `draw-proxy` hits `max_instances` |
+| CI runners: node saturation | resource | CPU or memory > 90 % of allocatable on a runner node for 10 min | prd only (the runners cluster lives there): a heavy CI run |
+| CI runners: cluster at max nodes | resource | node count at the ceiling (`runners_max_nodes`, 4) for 10 min | prd only: queue more jobs than 4 nodes hold |
+| CI runners: jobs pending | resource | cluster autoscaler `noScaleUp` decision (pods pending, no node can be added) | prd only: same as above |
+
+Each policy carries its runbook (`documentation`): what it means and the first actions, shown in the Discord message
+and in the incident. `monitoring.alert.dlq.sub` in the DLQ alert means the alerts themselves did not reach Discord:
+check the secret (email still works).
+
+### Defense demo
+
+1. Before: the Discord alert channel is open; the DLQ of the demo channel is empty
+   (`gcloud pubsub subscriptions pull pixel.draw.dlq.sub --auto-ack --limit 10`).
+2. `scripts/demo-dlq-failure.sh <project_id>`: the draw worker refuses the broken message 5 times (backoff), then
+   Pub/Sub moves it to `pixel.draw.dlq`.
+3. About 2 minutes after the message lands (metric sampling and alignment), Discord shows
+   🔴 **FIRING · [dev] DLQ: dead-lettered messages**, with the subscription and the first actions; the
+   "Functions: error rate" alert (🟠) usually comes with it.
+4. Clear the DLQ (`--auto-ack`): the incident closes and Discord shows ✅ **RESOLVED** a few minutes later.
+
+### Checks
+
+- `test/alerts/notifier.test.js`: an incident becomes the expected embed (open/closed, severity, Discord limits, no
+  mention), a Discord or secret failure answers 500 (retried, then dead-lettered), the webhook URL is never logged.
+- `terraform validate` of `infra/serverless`; `modules/pubsub` tests include the `monitoring.alert` channel.
