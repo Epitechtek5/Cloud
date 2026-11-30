@@ -15,6 +15,8 @@ interface Entry<S> {
   ty: number;
   surface: S;
   ready: boolean;
+  /** The `since` its listener was opened with (meaningful once `ready`). */
+  since: number;
   abort: AbortController;
   unsubscribe: Unsubscribe;
 }
@@ -27,6 +29,14 @@ interface Entry<S> {
  */
 export class TileManager<S extends TileSurface = TileSurface> {
   private entries = new Map<string, Entry<S>>();
+  /** `SessionState.clearedAt`: nothing painted up to that time may be shown. */
+  private clearedAt = 0;
+  /**
+   * False until the first `session/state` snapshot: before it `clearedAt` is unknown, so a tile opened now
+   * could replay (and bill) pixels an /admin clear erased. `setVisible` only records the range meanwhile.
+   */
+  private sessionKnown = false;
+  private wanted: TileRange | null = null;
   /** Total deltas applied since start (debug overlay). */
   deltaCount = 0;
 
@@ -55,6 +65,8 @@ export class TileManager<S extends TileSurface = TileSurface> {
 
   /** Call whenever the viewport changes. `keep` already includes the prefetch margin. */
   setVisible(keep: TileRange): void {
+    this.wanted = keep;
+    if (!this.sessionKnown) return;
     for (const [key, e] of this.entries) {
       if (e.tx < keep.tx0 || e.tx > keep.tx1 || e.ty < keep.ty0 || e.ty > keep.ty1) {
         this.evict(key, e);
@@ -65,6 +77,32 @@ export class TileManager<S extends TileSurface = TileSurface> {
         if (!this.entries.has(tileKey(tx, ty))) this.open(tx, ty);
       }
     }
+  }
+
+  /**
+   * Call with every `SessionState.clearedAt`. The first call (even with 0, when `session/state` does not exist
+   * yet) opens the tiles `setVisible` recorded. A later, newer clear reloads the open tiles it makes stale:
+   * their raster and the pixels they show are erased, and the new subscription starts after the clear. Tiles
+   * still loading are left alone, their `.then` reads the new value when the raster arrives.
+   */
+  setClearedAt(clearedAt: number): void {
+    if (!this.sessionKnown) {
+      this.sessionKnown = true;
+      this.clearedAt = clearedAt;
+      if (this.wanted) this.setVisible(this.wanted);
+      return;
+    }
+    if (clearedAt <= this.clearedAt) return;
+    this.clearedAt = clearedAt;
+    // Copy first: `open` adds to the map, which a live iteration would visit again, endlessly.
+    let reloaded = false;
+    for (const [key, e] of [...this.entries]) {
+      if (!e.ready || e.since > clearedAt) continue;
+      this.evict(key, e);
+      this.open(e.tx, e.ty);
+      reloaded = true;
+    }
+    if (reloaded) this.onChange(); // the erased tiles disappear right away
   }
 
   dispose(): void {
@@ -78,6 +116,7 @@ export class TileManager<S extends TileSurface = TileSurface> {
       ty,
       surface: this.createSurface(tx, ty),
       ready: false,
+      since: 0,
       abort: new AbortController(),
       unsubscribe: () => {},
     };
@@ -86,14 +125,18 @@ export class TileManager<S extends TileSurface = TileSurface> {
     // Raster first, subscription second. The raster carries a version (the time of its newest
     // pixel); subscribing "since" that version makes the channel deliver exactly what the raster
     // misses, then live changes. Nothing is lost between the two and nothing has to be buffered.
+    // After an /admin clear, the pixels older than the clear are still stored: start after the clear,
+    // and drop a raster rendered before it (a CDN copy can outlive the clear by its max-age).
     this.source
       .loadTile(tx, ty, entry.abort.signal)
       .then((raster) => {
         if (this.entries.get(key) !== entry) return; // evicted meanwhile: do not subscribe
-        if (raster.rgba) entry.surface.putRaster(raster.rgba);
+        const stale = this.clearedAt > 0 && raster.version <= this.clearedAt;
+        if (raster.rgba && !stale) entry.surface.putRaster(raster.rgba);
         entry.ready = true;
+        entry.since = Math.max(raster.version, this.clearedAt);
         entry.unsubscribe = this.realtime.subscribeTile(tx, ty, (deltas) => this.apply(entry, deltas), {
-          since: raster.version,
+          since: entry.since,
         });
         this.onChange(); // the raster itself is now visible
       })
