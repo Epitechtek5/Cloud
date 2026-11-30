@@ -9,13 +9,13 @@ public.
 
 | Item | Where it lives | Lifetime | Secret? |
 | --- | --- | --- | --- |
-| Session JWT (our own, `sub` = Discord id) | JavaScript memory only | 10 minutes (`auth_jwt_ttl_seconds`, default 600) | yes, but short and never written to disk |
-| Firebase custom token and Firebase ID token | memory (Firebase SDK) | custom token up to the JWT lifetime; the SDK refreshes the ID token | yes, same handling |
+| Session JWT (our own, `sub` = Discord id), with its expiry and the Discord user | the tab's `sessionStorage` (#173); memory in an Activity | 10 minutes (`auth_jwt_ttl_seconds`, default 600); removed on logout, expiry, or when the tab closes | yes, short-lived and scoped to the tab |
+| Firebase custom token, Firebase ID and refresh tokens | custom token: with the session; ID and refresh tokens: Firebase SDK, `browserSessionPersistence` (the tab's `sessionStorage`) | custom token up to the JWT lifetime; the SDK refreshes the ID token until `signOut` (logout) or the tab closes | yes, same scope |
 | OAuth `state`, PKCE verifier | `sessionStorage` during the Discord redirect only | removed on return, also on `?error=` | single-use values, useless without the code |
 | Discord access token | not stored: in an Activity it is handed to `sdk.authenticate()` and dropped; the web flow never receives it | none | yes, never persisted |
 | `/config.json` | fetched with `cache: 'no-store'` | per page load | no, see below |
 
-No token is ever written to `localStorage`, a cookie or the URL. The only place a token is sent is the `Authorization`
+No token is ever written to `localStorage`, a cookie or the URL; what is in `sessionStorage` dies with the tab. The only place a token is sent is the `Authorization`
 header of a request to the gateway (and the Firebase SDK's own sign-in).
 
 ## What is public, and why
@@ -89,7 +89,7 @@ Gateway or the load balancer.
 | No `X-Frame-Options` / restrictive `frame-ancestors` | The Discord Activity runs the page in an iframe | Covered by the CSP item above |
 | The Firebase key is restricted by hand, by API only | Firebase is enabled outside Terraform (it cannot be destroyed cleanly); a referrer restriction adds no authentication | Restriction documented in `infra/serverless/README.md`; the rules are the real barrier |
 | Tiles are public (no `Authorization`) | Cached by the CDN for everybody, same content as the canvas | Decided in the security review of #68: the bucket stays private behind the load balancer, no function is reachable |
-| A reload is a logout in the browser | The token is in memory only | One click on "Login with Discord" (Discord remembers the consent) |
+| The session is in the tab's `sessionStorage` | A reload must not be a logout (#173) | Readable by an injected script, which could already use an in-memory token: XSS is the threat to prevent. Short lifetime, tab scope, cleared on logout |
 | The Zod advisory GHSA-mrhx-c7xc-m3w5 is excepted in the audit | Code path unreachable (Zod v4 array parser, not loaded by the Discord SDK which uses Zod 3); no patched version the SDK supports | `audit-exceptions.json`, expires 2026-12-31, retest with the SDK 3.x line |
 | `sslip.io` stands in for a domain | No domain bought | Risks and exit in [`reproducibility.md`](reproducibility.md) and the infra track page |
 | Firestore inside the Discord iframe is not tested | Needs a real Activity | `experimentalAutoDetectLongPolling` in the GCP adapter and plan B behind `RealtimeChannel` (question E) |

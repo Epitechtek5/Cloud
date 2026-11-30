@@ -19,7 +19,7 @@ The exact messages exchanged with the services (routes, Firestore documents, rul
 | Runtime dependencies | `@discord/embedded-app-sdk` (loaded only inside Discord) and `firebase` (loaded after the login) |
 | Hosting | Static files in a **private** bucket, behind an HTTPS load balancer and Cloud CDN (#70, [`infra/serverless/README.md`](../infra/serverless/README.md), "Frontend hosting") |
 | Talks to | API Gateway (writes, pixel lookup, login), Firestore (read-only real time), tile rasters (first image of a tile) |
-| Never does | Write to Firestore or a bucket, poll, store a secret, store a token on disk |
+| Never does | Write to Firestore or a bucket, poll, store a secret, keep a token beyond the tab (`localStorage`, cookie) |
 
 ## How the browser talks to the cloud
 
@@ -126,7 +126,7 @@ waiting for a handshake that never comes.
 
 - **Login.** Web: redirect to Discord with `state` and a PKCE challenge, the code comes back on the redirect URI and is
   exchanged by the `auth-discord` function (the client secret never reaches the browser). Activity: `sdk.authorize`
-  then `sdk.authenticate`, no redirect. Both end with our own short-lived JWT kept **in memory only**.
+  then `sdk.authenticate`, no redirect. Both end with our own short-lived JWT, kept in the tab's `sessionStorage` in the browser and in memory in an Activity.
   Full flow, Developer Portal settings and the contract of `POST /auth/discord`: [`discord-activity.md`](discord-activity.md).
 - **URL mappings.** An Activity runs behind a CSP that only allows the Discord proxy (`<app_id>.discordsays.com`), so
   every host the front calls needs a mapping in the Developer Portal. `patchUrlMappings` of the SDK then rewrites
@@ -240,14 +240,19 @@ the function to be public; Cloud Run needs an image per release. Hosting details
 [`reproducibility.md`](reproducibility.md)). The tile rasters use the same path: a second backend bucket on the same load
 balancer, so no function is reachable from the internet for them either.
 
-### Why the JWT stays in memory
+### Why the session lives in the tab's `sessionStorage`
 
-A token in `localStorage` is readable by any script of the page and survives the tab. In memory, it dies with the tab and
-is out of reach of a stolen disk. The price: a reload is a logout in the browser (Discord remembers the consent, so one
-click logs back in), and in an Activity the handshake is replayed. The only things written to `sessionStorage` are the
-`state` and the PKCE verifier of a login in progress, deleted on return (also when Discord answers `?error=`).
-**Rejected:** `localStorage` (persistent token), cookies (needs a server to set them, and third-party cookies are
-blocked in an iframe).
+The session (JWT, expiry, Firebase custom token, Discord user) is written to `sessionStorage` after the login and read
+back on load when it has the shape of a session and is still fresh (#173). A reload keeps it, closing the tab clears it,
+other tabs do not see it, and the logout button removes it. The Firebase sign-in has the same scope
+(`browserSessionPersistence`, and `signOut` on logout): `getAuth()` would have kept the Firebase user and its refresh
+token in IndexedDB after the tab closed. The token lives 10 minutes at most (`auth_jwt_ttl_seconds`). In an Activity it
+stays in memory, since Discord replays the handshake at each launch. `state` and the PKCE verifier of a login in progress
+are there too, deleted on return (also when Discord answers `?error=`).
+**Trade-off:** a script injected in the page could read the token, but it could already use an in-memory one: XSS is
+what must not happen (`escapeHtml`, no `eval`), wherever the token is. **Rejected:** memory only (the first version,
+#29: every reload was a new Discord login), `localStorage` (survives the tab, shared by every tab), cookies (need a
+server to set them, and third-party cookies are blocked in an iframe).
 
 ### Why the browser never writes to Firestore
 
