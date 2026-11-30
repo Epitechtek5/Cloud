@@ -1,6 +1,7 @@
-# Observability of the serverless application
+# Observability
 
-Subject 04, C08. The cluster and runners have their own dashboard (#72); this page covers the serverless app.
+Subject 04, C08. Two dashboards, both as code and applied by the pipeline: the serverless application (#73, below) and
+the runners cluster with its node autoscaling ([#72](#cluster-and-runners-dashboard-72)).
 
 ## Application dashboard (#73)
 
@@ -117,3 +118,100 @@ role. These queries are therefore kept here: paste them, then *Save* them as sha
 expected parent → child chain, logs carry the trace, a failing worker records the exception on its span, and the
 Discord token never reaches a span attribute. `test/lib/otel.test.js` covers the SDK start (service name, sampling of
 unsampled parents, flush).
+
+## Cluster and runners dashboard (#72)
+
+Dashboard as code: `infra/foundation/modules/cluster_dashboard`, instantiated in `infra/foundation/monitoring.tf` and
+applied by the pipeline with the cluster, so it exists where the runners cluster does (prd): "CI runners · cluster and
+node autoscaling (huiledecloud-prd-runners)". Its URL is the `cluster_dashboard_url` output of `infra/foundation`.
+Never edit it in the console: the next apply overwrites it.
+
+### Choice: Cloud Monitoring and Google Managed Service for Prometheus
+
+The subject accepts both. We keep **Cloud Monitoring dashboards** and let **Google Managed Service for Prometheus**
+(managed collection, `monitoring_config.managed_prometheus` in `gke.tf`) scrape the ARC metrics, rather than running
+Prometheus and Grafana in the cluster:
+
+| Criterion | Prometheus + Grafana in the cluster | Cloud Monitoring + managed Prometheus (chosen) |
+| --- | --- | --- |
+| Footprint on the runner nodes | a Prometheus server, Grafana, kube-state-metrics, node-exporter and a persistent volume, on nodes sized for 2 runners each | GKE runs the collectors; the node, pod and container metrics are GKE system metrics, already collected |
+| Survives the cluster | no: metrics and dashboards go with a destroy of prd, or with a preempted Spot node | yes: series and dashboard live in the project, the history of a scale-down is still there when the node is gone |
+| Access | Grafana needs an ingress and its own users, while the cluster has no ingress at all (private nodes, deny-all) | Google IAM, already in place: the team and the instructor (Editor) open it in the console |
+| One place | a second tool next to the serverless dashboard (#73) and the logs | same console as #73, the logs panels and the autoscaler logs |
+| As code | Grafana provisioning (JSON in a ConfigMap) plus the Helm chart | `google_monitoring_dashboard`, same pattern and tests as #73 |
+| Cost | the CPU and RAM it takes on the nodes, all month | billed per ingested sample: only the `gha_*` series the dashboard reads are kept, scraped every 60 s (a few hundred series); system metrics are free |
+
+What we give up: Prometheus alerting rules and the community Grafana dashboards. PromQL itself stays: the runner charts
+are PromQL queries on the managed Prometheus series.
+
+### Where each series comes from
+
+| Source | What | How it gets there |
+| --- | --- | --- |
+| GKE system metrics (`kubernetes.io/*`) | node CPU and memory, allocatable and requested cores, container uptime (pods per namespace) | `monitoring_config.enable_components = ["SYSTEM_COMPONENTS"]` |
+| Compute Engine metrics | node count per node pool | the node VMs carry the GKE labels `goog-k8s-cluster-name` and `goog-k8s-node-pool-name` |
+| ARC listener (`gha_*`) | jobs assigned and running, runners desired, busy and idle, jobs completed by result, per scale set (`name` label) | `metrics` block in `k8s/runners/controller-values.yaml`, scraped every 60 s by the PodMonitoring `arc` of `arc-systems` (`k8s/runners/arc-metrics`) |
+| ARC controller (`gha_controller_*`) | runner pods pending, running, failed | same |
+| Cluster autoscaler visibility logs | scale-up and scale-down decisions | log-based metrics `gke_autoscaler_scale_ups` and `gke_autoscaler_scale_downs` (`monitoring.tf`), and a logs panel |
+
+The PodMonitoring keeps only the `gha_*` series of the dashboard (`keep` in `k8s/runners/arc-metrics/values.yaml`): the
+job duration histograms (one series per job name, event and bucket) and the Go runtime metrics are dropped before
+ingestion. Add a name there before charting another ARC metric.
+
+### Reading guide
+
+| Row | Charts | What to look for |
+| --- | --- | --- |
+| Runners | jobs running and pending, runner pods desired / pending / running, per scale set | pending jobs = handed to the scale set by GitHub, no runner yet; pending runner pods = they do not fit the nodes |
+| Nodes and autoscaler | node count per pool with each pool's ceiling (threshold lines), scale-up and scale-down decisions per minute | a scale-up bar, then the count rising; after the burst, a scale-down bar and the count back to the minimum. It never crosses its threshold line: that is the cost ceiling |
+| Nodes | CPU and memory per node, as a share of allocatable | a new node appears as a new line; the runner pods load it |
+| Pods, cluster | pods per namespace, CPU requested per namespace against allocatable | `arc-runners` follows the jobs; requests reaching allocatable is what triggers a scale-up (the autoscaler looks at requests, not at CPU usage) |
+| Runners | busy and idle runners, jobs completed per minute by result | idle stays 0 (`minRunners = 0`, one job per pod); failed jobs show here |
+| Logs | autoscaler decisions, runner jobs started and completed, ARC warnings and errors | the raw events behind the charts, searchable |
+
+### Runner activity logs (C04 §4.4)
+
+The cluster sends its system and workload logs to Cloud Logging (`logging_config` in `gke.tf`): every runner pod, the
+listener and the controller stay searchable after the pod is gone. Queries for Logs Explorer (project
+`huiledecloud-cloudnative-prd`):
+
+| Purpose | Query |
+| --- | --- |
+| Jobs taken and finished by the runners | `resource.type="k8s_container" resource.labels.namespace_name="arc-runners" resource.labels.container_name="runner" textPayload=~"Running job\|completed with result"` |
+| One job, by name | `resource.labels.namespace_name="arc-runners" textPayload:"<job name>"` |
+| Everything a runner pod printed (runner and dind) | `resource.labels.namespace_name="arc-runners" resource.labels.pod_name="<pod>"` |
+| Listener: jobs received, runners asked for | `resource.labels.namespace_name="arc-systems" labels."k8s-pod/app_kubernetes_io/component"="runner-scale-set-listener"` |
+| Controller: runner pods created and deleted | `resource.labels.namespace_name="arc-systems" labels."k8s-pod/app_kubernetes_io/part-of"="gha-rs-controller"` |
+| Autoscaler decisions | `logName="projects/huiledecloud-cloudnative-prd/logs/container.googleapis.com%2Fcluster-autoscaler-visibility"` |
+| Scale-ups only (which pool, how many nodes) | same, plus `jsonPayload.decision.scaleUp:*` |
+| Scale-up refused (pool at its ceiling) | same, plus `jsonPayload.noDecisionStatus.noScaleUp:*` |
+
+### Demo: N parallel jobs
+
+1. Open the dashboard (`cluster_dashboard_url`, or Monitoring → Dashboards), time range **1 hour**, auto-refresh on.
+2. Run the `runners-load` workflow (Actions → runners-load → Run workflow, or
+   `gh workflow run runners-load.yml -f jobs=6 -f minutes=8`). Each job holds a PR runner for that long and keeps one
+   core busy; it runs no repository code and has no credential.
+3. What shows, with the prd sizing (runners pool 1 → 3 `e2-standard-4` nodes, 2 runners per node, at most 4 PR
+   runners):
+   - **within a minute**: 6 jobs pending, 4 runner pods desired (`runners_max_runners`), most of them pending;
+   - **1 to 3 minutes**: scale-up decisions, the `runners` node count rising towards 3 (never above its threshold
+     line), runner pods running, CPU of the new nodes rising, more `arc-runners` pods; the 2 extra jobs wait until a
+     runner frees up;
+   - **after the jobs**: runner pods back to 0, then, after about 10 minutes with the nodes underused (the default
+     scale-down delay of the GKE autoscaler), scale-down decisions and the node count back to 1.
+4. The logs panels show the matching autoscaler events (`increasedMigs` with `requestedNodes`, then
+   `nodesToBeRemoved`) and one "Running job" / "completed with result" pair per job.
+
+### Checks
+
+- `terraform test` in `infra/foundation/modules/cluster_dashboard` (mocked provider, run by `ci-terraform`): every
+  row is present, the metrics the issue asks for are queried, every chart is scoped to the runners cluster, each node
+  pool has its ceiling line, the three logs panels exist, tiles do not overlap.
+- The rendered dashboard JSON was checked against the Monitoring API with `validateOnly=true` (nothing created).
+- `helm lint` and `helm template` of `k8s/runners/arc-metrics`. The PodMonitoring selector and the `metrics` port name
+  were checked against the ARC 0.15.1 sources (controller chart labels, listener pod builder).
+- If the `gha_*` charts stay empty after the first deploy with metrics, the listener pods were created before the
+  controller had its metrics flags: delete them, the controller recreates them with the metrics port
+  (`kubectl -n arc-systems delete pod -l app.kubernetes.io/component=runner-scale-set-listener`). Check the scrape
+  with `kubectl -n arc-systems describe podmonitoring arc`.

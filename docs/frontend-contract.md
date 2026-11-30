@@ -66,6 +66,10 @@ Pour ne pas relire des milliers de documents, chaque tuile a un **raster** rég�
 - `Cache-Control: public, max-age=60`, posé sur chaque objet par le renderer : la fraîcheur vient des deltas (section 3), pas du cache.
 - Le bucket qui contient les rasters reste **privé** (exigence du sujet) : le load balancer du front le lit par un **backend bucket**,
   comme les fichiers de l'app (même origine, donc pas de CORS ; question A, tranchée en section 6).
+- Côté front (`src/backend/gcp/tiles.ts`) : l'URL de base vient de `tilesBase` dans `/config.json` (optionnel, `/tiles` par défaut,
+  donc même origine). Un `404` vaut « tuile vide » (version 0, tous les pixels viennent alors de Firestore) ; une réponse 200 qui n'est
+  pas un PNG (page de repli du CDN) ou sans `Tile-Version` valide dans le PNG est une **erreur** : la tuile est retentée au prochain
+  mouvement de la vue. Aucun `Authorization` n'est envoyé : le load balancer sert le bucket privé par un backend bucket (#68).
 
 Ce que fait le backend (#68, `app/functions/src/tiles`, [functions.md](functions.md)) :
 
@@ -112,13 +116,19 @@ polling, aucun pixel perdu entre le raster et l'abonnement**. L'effacement (`/ad
 > Conséquence : le front s'abonne **après** avoir chargé le raster. C'est fait dans le front et le mock :
 > `TileSource.loadTile` renvoie `{ rgba, version }` (`version` lue dans le PNG, `0` pour une tuile vide) et
 > `RealtimeChannel.subscribeTile(tx, ty, cb, { since: version })` ne livre que les pixels `t > since`, puis les changements en direct.
-> L'adaptateur GCP devra respecter cette sémantique (`where("t", ">", since)`).
+> L'adaptateur GCP (`src/backend/gcp/`) respecte cette sémantique (`where("t", ">", Timestamp.fromMillis(since))`).
 
 ### État global : `session/state`
 
-`{ paused: boolean, clearedAt, epoch, updatedAt }`, écrit par le worker de commandes (`/admin pause|resume|clear`). Le front
-désactive les outils quand `paused`. Quand `clearedAt` change (`/admin clear`), il oublie ses deltas et recharge les rasters ;
-un pixel dont `t <= clearedAt` est effacé ([data-model.md](data-model.md) §3, « Effacement de la grille »).
+`{ paused: boolean, clearedAt, epoch, updatedAt }`, écrit par le worker de commandes (`/admin pause|resume|clear`). Le front désactive les outils quand `paused`.
+
+`/admin clear` n'efface aucun document : il avance `clearedAt` (horodatage serveur), et un pixel n'est visible que si `t > clearedAt`. Le front
+(`TileManager`) lit `clearedAt` (en ms, plancher) et :
+- s'abonne à chaque tuile depuis `since = max(version, clearedAt)`, sinon il rejouerait les pixels effacés, toujours stockés ;
+- ignore un raster dont `version <= clearedAt` (une copie en cache CDN peut survivre au clear pendant son `max-age`) ;
+- recharge toutes les tuiles ouvertes quand un `clearedAt` plus récent arrive (clients déjà ouverts au moment du clear).
+
+Voir aussi [data-model.md](data-model.md) §3, « Effacement de la grille ».
 
 ### Par utilisateur : `users/{uid}` et `userEvents/{id}`
 

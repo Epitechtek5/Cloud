@@ -1,0 +1,30 @@
+# Google Managed Service for Prometheus (managed collection, enabled on the
+# cluster in gke.tf): the collectors scrape the ARC controller
+# (gha_controller_*: pending, running, failed ephemeral runners) and the
+# listener of each scale set (gha_*: assigned and running jobs, busy and idle
+# runners) on their `metrics` port. The series land in Cloud Monitoring as
+# prometheus.googleapis.com/<metric>/<kind>, queried by the cluster dashboard
+# with PromQL (infra/foundation/modules/cluster_dashboard).
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: arc
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Values set by ARC 0.15: the controller chart labels its pod
+  # gha-rs-controller, the controller labels the listener pods it creates
+  # gha-runner-scale-set.
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values: [gha-rs-controller, gha-runner-scale-set]
+  endpoints:
+    - port: {{ required "port is required" .Values.port }}
+      interval: {{ .Values.interval }}
+      path: /metrics
+      # Everything else is dropped before ingestion (cost, see values.yaml).
+      metricRelabeling:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: {{ required "keep is required" .Values.keep | quote }}

@@ -73,7 +73,38 @@ browser / Discord proxy ──HTTPS──> global external Application LB (manag
 - **Tiles** (open question A, #68): `local.frontend_tiles_backend` is the backend bucket of `tiles.tf` (the private tiles
   bucket, read by the load balancer's service agent), so `/tiles/*` is served on the same origin and CDN. See
   "Tile rasters" below.
+- **Why not Firebase Hosting?** It is the obvious host for a Firebase app, but Terraform cannot upload the files of a
+  release (the provider creates the site, not its content: files go through the Firebase CLI or REST API), and its
+  rewrites to a function or a Cloud Run service need that service to accept unauthenticated calls, which subject 3.4
+  forbids (every function stays private behind the gateway). A private bucket behind a load balancer and Cloud CDN is
+  deployable by the same Terraform run as the rest, and exposes no function.
 - **API** (#60): `apiBase` is the URL of the API Gateway (`local.gateway_url`); `var.api_base_url` overrides it.
+
+## Firebase sign-in
+
+The front opens its Firestore listeners after `signInWithCustomToken`, with the token `auth-discord` returns when
+`auth_discord_firebase_custom_token = true` (uid = Discord id, signed by the function's own account, which already
+has `serviceAccountTokenCreator` on itself). Firebase itself is **not in Terraform**: `google_firebase_project`
+cannot be destroyed cleanly, which would break the "disposable project" goal. Do these steps once per project
+(done on dev, #145), as an Owner:
+
+```
+P=<project_id>
+gcloud services enable firebase.googleapis.com identitytoolkit.googleapis.com apikeys.googleapis.com --project $P
+T=$(gcloud auth print-access-token)
+# add Firebase to the project (long-running operation, a few seconds)
+curl -X POST -H "Authorization: Bearer $T" -H "x-goog-user-project: $P" -H "Content-Type: application/json" \
+  "https://firebase.googleapis.com/v1beta1/projects/${P}:addFirebase" -d '{}'
+# initialize Authentication (the "Get started" button); no sign-in provider is needed for custom tokens
+curl -X POST -H "Authorization: Bearer $T" -H "x-goog-user-project: $P" -H "Content-Type: application/json" \
+  "https://identitytoolkit.googleapis.com/v2/projects/${P}/identityPlatform:initializeAuth" -d '{}'
+# the key of the front: public, restricted to the two APIs the SDK calls
+gcloud services api-keys create --project $P --display-name=front-firebase \
+  --api-target=service=identitytoolkit.googleapis.com --api-target=service=securetoken.googleapis.com
+```
+
+Put the `keyString` in `firebase_api_key` (tfvars of the environment). Firebase also creates a "Browser key (auto
+created by Firebase)" that allows far more APIs: it is not used here.
 
 ## API Gateway
 
