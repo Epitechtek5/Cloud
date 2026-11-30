@@ -92,6 +92,8 @@ export interface Backend {
   tiles: TileSource;
   realtime: RealtimeChannel;
   api: Api;
+  /** Ends the backend's own sign-in (Firebase) on logout. */
+  signOut?(): Promise<void>;
 }
 
 export const MAX_DRAW_BATCH = 256;

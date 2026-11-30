@@ -77,9 +77,14 @@ async function main(): Promise<void> {
   addUserBadge(
     root.querySelector('.bar'),
     session.user.username,
-    // Activities have no logout: the Discord session is the identity. In the browser the session
-    // only lives in memory, so a reload is the logout (Discord remembers the consent, see docs).
-    platform === 'web' ? () => location.reload() : undefined,
+    // Activities have no logout: the Discord session is the identity. In the browser the session is kept
+    // in sessionStorage (a reload keeps it), so the logout clears it first.
+    platform === 'web'
+      ? () => {
+          auth.logout();
+          void (backend.signOut?.() ?? Promise.resolve()).finally(() => location.reload());
+        }
+      : undefined,
   );
 
   app.requestDraw();
