@@ -5,7 +5,7 @@ Two tests, one per layer, each with a procedure that can be replayed at the defe
 
 | Layer | What it shows | Tool | Where it runs |
 | --- | --- | --- | --- |
-| Foundation (CI runners) | the runner node pool scales **up** when jobs queue, stays **bounded**, and scales **down** when they end | `.github/workflows/load-test-runners.yml` | the runners cluster (one cluster, in prd, serves the CI of both environments) |
+| Foundation (CI runners) | the runner node pool scales **up** when jobs queue, stays **bounded**, and scales **down** when they end | `.github/workflows/runners-load.yml` (#72) | the runners cluster (one cluster, in prd, serves the CI of both environments) |
 | Application (serverless) | functions scale, the `pixel.draw` queue buffers then drains, latency and error rate stay healthy | `scripts/load/pixels.k6.js` ([k6](https://k6.io)) | from your machine, against the **dev** gateway |
 
 The numbers of a run go in [Results](#results). A test that was not run is not reported: the table stays empty until
@@ -13,48 +13,24 @@ someone has run it and read the dashboards.
 
 ## 1. Foundation: runner pool scaling
 
-### What the test does
+The foundation test is the `runners-load` workflow of the cluster dashboard (#72): N parallel jobs on `CI_RUNNER` (the
+PR scale set), each holding its runner and one busy core for a few minutes, one run at a time (`concurrency` group),
+with bounded inputs. Its procedure, the expected curves and the timings are in
+[observability.md, "Demo: N parallel jobs"](observability.md#demo-n-parallel-jobs): they are not repeated here, so
+that there is one runbook for this test.
 
-`load-test-runners` is a `workflow_dispatch` workflow. A `plan` job (GitHub-hosted, so that it does not take a slot of
-the pool under test) validates the inputs and builds a matrix; N `burn` jobs then run on `vars.CI_RUNNER` (the PR
-scale set) and each burn one CPU for `duration` seconds with a plain shell loop. No secret, no GCP access, no
-third-party action.
+```sh
+gh workflow run runners-load.yml -f jobs=6 -f minutes=8
+```
 
-What is expected, from the real configuration (`k8s/runners/runner-set-values.yaml`, `infra/foundation/variables.tf`):
+What this page adds is the record of the runs: note, from the cluster dashboard, the peak runner pods, the peak
+nodes, the time from dispatch to the first new node, and the time from the end of the jobs to the node count back to
+its minimum (expect about 10 idle minutes, the default scale-down delay of the GKE autoscaler), then fill in the
+[Foundation results](#foundation).
 
-- a runner pod (runner container plus the dind sidecar) requests about 1.5 CPU; a node is `e2-standard-4`, so about
-  2 runners fit on a node;
-- the scale set runs at most `maxRunners` pods at once (**4**): the jobs above that stay *queued*, which is the point
-  of a bounded fleet;
-- the node pool goes from its minimum (1 node) up to at most `runners_max_nodes` (**3**) as pods are scheduled, then
-  back down a few minutes after the jobs end (the autoscaler waits before removing an idle node).
-
-### Run it
-
-1. Open the runners dashboard (cluster and runners, #72) and the GKE node pool page, with a 30 minute window.
-2. Start the test (6 jobs of 5 minutes by default):
-
-   ```sh
-   gh workflow run load-test-runners.yml --ref dev -f jobs=6 -f duration=300
-   ```
-
-3. Watch: *Actions > load-test-runners* (4 jobs running, 2 queued), the node count rising on the dashboard, then the
-   queued jobs starting as the first ones end. Each `burn` job writes its pod, start and end time to its summary.
-4. After the last job ends, keep watching: the node count must come back down. That second half is the part people
-   forget to capture.
-
-Capture the dashboard (screenshot or saved time range) and note: peak runner pods, peak nodes, time from dispatch to
-the first new node, time from the end of the jobs to the node count back to its minimum.
-
-### Precautions
-
-- **Cost**: the nodes are Spot VMs, at most 3 `e2-standard-4`. A 6 x 5 minute test costs a few cents. The workflow
-  caps the inputs (12 jobs, 15 minutes) so that a typo cannot run for hours, and one test runs at a time
-  (`concurrency` group).
-- **Shared pool**: the PR jobs of the whole team run on the same scale set. Do not start the test while a PR or a
-  release is running, or the numbers are not the test's, and a CI run waits in the queue behind it.
-- It never touches the trusted pool (deploy, release): the test uses `CI_RUNNER` only.
-- To stop it: *Actions > the run > Cancel workflow run*. ARC deletes the pods and the nodes go away by themselves.
+Two precautions that matter for this layer: the PR jobs of the whole team run on the same scale set, so do not start
+the test while a PR or a release is running (the numbers would not be the test's, and that CI run would wait behind
+it); and it never touches the trusted pool (deploy, release).
 
 ## 2. Application: `POST /pixels` through the gateway
 
@@ -62,7 +38,7 @@ the first new node, time from the end of the jobs to the node count back to its 
 
 `scripts/load/pixels.k6.js` sends `POST /pixels` batches through the API Gateway at a steady request rate (k6
 `ramping-arrival-rate`: ramp up, plateau, ramp down), round-robin over the session tokens of the test identities,
-with a unique `batchId` and an `X-Correlation-Id: lt-<run id>-<n>` per request. It fails the run if the error rate
+with a unique `batchId`, also sent as the `X-Correlation-Id`, per request: `lt-[<RUN_ID>-]<start time>-<n>`. It fails the run if the error rate
 reaches 1 %, if p95 passes 1 s, or if less than 99 % of the checks pass (202 and the echoed `batchId`).
 
 Exactly what it loads:
@@ -104,13 +80,17 @@ Scaling bounds the dashboard should show (from `infra/serverless/*.tf`): `draw-p
 2. Run, with a few dozen requests per second to start with:
 
    ```sh
+   read -rs TOKENS && export TOKENS   # paste <token 1>,<token 2>, then Enter (nothing is echoed)
    k6 run \
      -e GATEWAY_URL=https://<gateway host> \
-     -e TOKENS=<token 1>,<token 2> \
      -e RATE=30 -e HOLD_S=180 \
      --summary-export=load-summary.json \
      scripts/load/pixels.k6.js
+   unset TOKENS
    ```
+
+   The tokens are read from the environment: passed with `-e TOKENS=...` they would stay in the shell history and be
+   visible to anyone running `ps` on the machine.
 
    Other inputs (all optional) are documented at the top of the script: `RAMP_S`, `PIXELS_PER_BATCH`, `X0`/`Y0`,
    `RUN_ID`. The painted area is a 256 x 256 square far from the usual drawings (default at 90000, 90000), so a test
@@ -121,12 +101,17 @@ Scaling bounds the dashboard should show (from `infra/serverless/*.tf`): `draw-p
    - **Queues row**: the `pixel.draw.sub` backlog rises, then **drains** after the plateau; oldest unacked age comes
      back to ~0;
    - **DLQ row**: stays at **0**;
-   - **Firestore row**: writes follow the accepted pixels;
+   - **Application row, "Draw worker · batches by outcome"**: the accepted batches (empty reason) against the
+     `rate_limited` ones. This is the panel that tells whether the pixels are written, not the **Firestore row**: a
+     rejected batch also writes a `userEvents` document, so Firestore writes stay up even when every batch is
+     rate-limited. A batch dropped as a duplicate is in neither (log line "batch already applied, outcome replayed");
    - the **brush as a manual demo**: draw with the brush in the web app during the plateau and show the pixels
      appearing in real time while the load runs.
-4. Follow one request end to end: set `-e RUN_ID=demo1` so that the ids are known in advance (otherwise `RUN_ID` is
-   the start time as `YYYYMMDDHHMMSS`). In the logs, filter on `lt-demo1`; or open the trace of one correlation id
-   (`lt-demo1-<n>`) in Cloud Trace.
+4. Follow one request end to end: set `-e RUN_ID=demo1` to label the run. In the logs, filter on `lt-demo1`; or open
+   the trace of one correlation id (`lt-demo1-<start time>-<n>`, the start time as `YYYYMMDDHHMMSS` UTC) in Cloud
+   Trace. The start time is always in the ids, so a rehearsal and the defense can use the same `RUN_ID` and the same
+   accounts: the draw worker keeps a marker per user and `batchId` for 8 days and drops a batch it already knows, so
+   reused ids would get their `202` and pass every threshold while nothing is written.
 5. After the run: put the rate limits back, and note the numbers (from the dashboard and `load-summary.json`).
 
 ### Precautions
@@ -161,4 +146,4 @@ To fill in after a run (date, environment, who ran it, links or screenshots of t
 | --- | --- | --- | --- |
 | [k6](https://github.com/grafana/k6) | 2.x, installed by the person who runs the test (not in the repository, not in any pipeline) | HTTP load generator of the application test | Grafana Labs, AGPL-3.0, widely used and actively maintained; runs the test script on the operator's machine, sends nothing to a third party (no cloud output is configured) and the script imports no remote module |
 
-The foundation test uses no third-party component: a POSIX shell loop and the GitHub-hosted `ubuntu-latest` image.
+The foundation test (`runners-load`, #72) uses no third-party component: its jobs run a shell loop on our own runners.

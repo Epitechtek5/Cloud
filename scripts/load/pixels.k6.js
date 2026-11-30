@@ -3,25 +3,33 @@
 // draining, and the latency and error rate staying healthy. Procedure and how to read the
 // dashboards: docs/load-testing.md.
 //
+//   read -rs TOKENS && export TOKENS     # paste the tokens, comma separated, then Enter
 //   k6 run \
 //     -e GATEWAY_URL=https://<gateway host> \
-//     -e TOKENS=<session jwt>,<session jwt> \
 //     -e RATE=30 -e HOLD_S=180 \
 //     --summary-export=load-summary.json \
 //     scripts/load/pixels.k6.js
 //
-// Inputs (environment, through `-e`):
+// Inputs (`-e`, or the environment: k6 reads both):
 //   GATEWAY_URL         base URL of the API Gateway of the environment (no trailing slash needed)   required
 //   TOKENS              session JWTs of the test identities, comma separated: the `token` that
 //                       POST /auth/discord returns. They live 10 minutes (see docs/load-testing.md)  required
+//                       Export it rather than pass it with `-e`: `-e` leaves the tokens in the shell
+//                       history and in the process list (`ps`)
 //   RATE                requests per second at the plateau, one batch per request                    default 20
 //   RAMP_S, HOLD_S      seconds to ramp up (and down), seconds at the plateau                        default 30, 180
 //   PIXELS_PER_BATCH    pixels in each batch (1 to 256)                                              default 1
 //   X0, Y0              top-left corner of the 256 x 256 area that gets painted                      default 90000, 90000
-//   RUN_ID              suffix of the batch and correlation ids, to find the run in the logs         default: start time
+//   RUN_ID              label of the run, to find it in the logs (1 to 24 of A-Z a-z 0-9 . _ -)     optional
 //
-// Every request carries `X-Correlation-Id: lt-<RUN_ID>-<n>`: filter the logs and Cloud Trace on
-// `lt-<RUN_ID>` to follow one request from the gateway to the worker.
+// Every batch has the id `lt-[<RUN_ID>-]<start>-<n>`, also sent as its `X-Correlation-Id`, where
+// <start> is the start time (YYYYMMDDHHMMSS, UTC) and n counts the requests: filter the logs and
+// Cloud Trace on `lt-<RUN_ID>` to follow one request from the gateway to the worker.
+//
+// The start time is always in the id, even with a RUN_ID: the draw worker keeps a marker per user
+// and batchId for 8 days (BATCH_TTL_MS, app/functions/src/draw/store.js) and drops a known batch
+// as a duplicate. Ids made of RUN_ID and n alone would make a second run with the same RUN_ID and
+// the same accounts a silent no-op: every 202 and every threshold pass, the worker writes nothing.
 //
 // A request is answered 202 as soon as the batch is queued, whatever the user's rate limit says:
 // the draw worker applies the limit afterwards and rejects what is over it. Rejected pixels still
@@ -52,6 +60,7 @@ const HOLD_S = int(__ENV.HOLD_S, 180);
 const PIXELS_PER_BATCH = int(__ENV.PIXELS_PER_BATCH, 1);
 const X0 = int(__ENV.X0, 90_000);
 const Y0 = int(__ENV.Y0, 90_000);
+const RUN_ID = (__ENV.RUN_ID || "").trim();
 const TOTAL_S = 2 * RAMP_S + HOLD_S;
 
 const pixelsSent = new Counter("pixels_sent");
@@ -96,6 +105,8 @@ export function setup() {
   if (TOKENS.length === 0) fail("TOKENS is required: at least one session JWT");
   if (PIXELS_PER_BATCH < 1 || PIXELS_PER_BATCH > 256) fail("PIXELS_PER_BATCH must be between 1 and 256");
   if (X0 < 0 || Y0 < 0 || X0 + AREA > GRID_SIZE || Y0 + AREA > GRID_SIZE) fail("X0 and Y0 must keep the 256 x 256 area inside the grid");
+  // The ids must fit the batchId and correlation id patterns of the proxy (and 64 characters).
+  if (RUN_ID !== "" && !/^[A-Za-z0-9._-]{1,24}$/.test(RUN_ID)) fail("RUN_ID must be 1 to 24 letters, digits, '.', '_' or '-'");
 
   const now = Math.floor(Date.now() / 1000);
   TOKENS.forEach((token, i) => {
@@ -106,7 +117,9 @@ export function setup() {
       fail(`TOKENS[${i}] expires in ${left} s but the run lasts ${TOTAL_S} s: log in again, or shorten HOLD_S`);
     }
   });
-  return { runId: __ENV.RUN_ID || new Date().toISOString().replace(/\D/g, "").slice(0, 14) };
+  // Unique per run, even when a RUN_ID is reused (see the header).
+  const start = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+  return { runId: RUN_ID === "" ? start : `${RUN_ID}-${start}` };
 }
 
 export default function ({ runId }) {
