@@ -1,7 +1,8 @@
 // Draw worker against the Firestore emulator: the acceptance criteria of #65.
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { createDrawStore, USER_EVENT_TTL_MS } from "../../src/draw/store.js";
+import { createDrawStore, MAX_WRITE_ATTEMPTS, QuotaConflict, USER_EVENT_TTL_MS } from "../../src/draw/store.js";
+import { MAX_PIXELS_PER_BATCH } from "../../src/lib/events.js";
 import { createDrawWorker } from "../../src/draw/worker.js";
 import { createLogger } from "../../src/lib/logger.js";
 import { response } from "../discord/helpers.js";
@@ -84,11 +85,138 @@ test("concurrent batches of one user never exceed the limit", emulatorOnly, asyn
   assert.equal((await db.collection("pixels").get()).size, 20);
 });
 
+test("a stroke of one user sent as many parallel batches: all applied at once, quota exact (#180)", emulatorOnly, async () => {
+  const db = emulatorDb(DB);
+  const waits = [];
+  const store = createDrawStore(db, { defaultLimit: 100_000, windowMs: 60_000, now: () => clock, retry: { sleep: (ms) => (waits.push(ms), new Promise((r) => setTimeout(r, ms))) } });
+  // A new user: the first batches also race to create users/{uid}.
+  const outcomes = await Promise.all(Array.from({ length: 20 }, (_, i) => store.applyBatch(draw(`s${i}`, line(MAX_PIXELS_PER_BATCH, i)))));
+  assert.ok(outcomes.every((o) => !o.duplicate && o.accepted.length === MAX_PIXELS_PER_BATCH && o.rejected.length === 0));
+  const user = (await db.doc(`users/${UID}`).get()).data();
+  assert.equal(user.used, 20 * MAX_PIXELS_PER_BATCH);
+  assert.equal((await db.collection("pixels").get()).size, 20 * MAX_PIXELS_PER_BATCH);
+  assert.equal((await db.collection("processedBatches").get()).size, 20);
+  // The conflicts happened and were settled in the call, not by a Pub/Sub retry.
+  assert.ok(waits.length > 0, "the parallel batches did conflict on the quota");
+});
+
+test("parallel batches past a tight limit: exactly the limit is accepted, the rest rejected", emulatorOnly, async () => {
+  const db = emulatorDb(DB);
+  const store = createDrawStore(db, { defaultLimit: 50, windowMs: 60_000, now: () => clock });
+  const outcomes = await Promise.all(Array.from({ length: 10 }, (_, i) => store.applyBatch(draw(`t${i}`, line(12, i)))));
+  assert.equal(outcomes.reduce((n, o) => n + o.accepted.length, 0), 50);
+  assert.equal(outcomes.reduce((n, o) => n + o.rejected.length, 0), 70);
+  assert.equal((await db.doc(`users/${UID}`).get()).data().used, 50);
+  assert.equal((await db.collection("pixels").get()).size, 50);
+});
+
+test("a quota changed between the read and the write makes the batch decide again from the new value", emulatorOnly, async () => {
+  const real = emulatorDb(DB);
+  await real.doc(`users/${UID}`).set({ limit: 20, used: 0, windowStart: new Date(clock) });
+  let reads = 0;
+  // An /admin ratelimit override lands right after the first read of the batch.
+  const db = new Proxy(real, {
+    get(target, key) {
+      if (key === "getAll")
+        return async (...refs) => {
+          const docs = await target.getAll(...refs);
+          if (++reads === 1) await target.doc(`users/${UID}`).update({ override: 3 });
+          return docs;
+        };
+      const v = target[key];
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  const store = createDrawStore(db, { defaultLimit: 20, windowMs: 60_000, now: () => clock, retry: { sleep: async () => {} } });
+  const outcome = await store.applyBatch(draw("b1", line(10)));
+  assert.equal(reads, 2);
+  assert.deepEqual([outcome.accepted.length, outcome.rejected.length], [3, 7]);
+  const user = (await real.doc(`users/${UID}`).get()).data();
+  assert.deepEqual([user.used, user.override], [3, 3]);
+  assert.equal((await real.collection("pixels").get()).size, 3);
+});
+
+test("a batch that keeps losing the race gives up after MAX_WRITE_ATTEMPTS, writing nothing", emulatorOnly, async () => {
+  const real = emulatorDb(DB);
+  await real.doc(`users/${UID}`).set({ limit: 20, used: 0, windowStart: new Date(clock) });
+  let reads = 0;
+  const db = new Proxy(real, {
+    get(target, key) {
+      if (key === "getAll")
+        return async (...refs) => {
+          const docs = await target.getAll(...refs);
+          reads++;
+          await target.doc(`users/${UID}`).update({ touchedBy: reads }); // another batch, every time
+          return docs;
+        };
+      const v = target[key];
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  const store = createDrawStore(db, { defaultLimit: 20, windowMs: 60_000, now: () => clock, retry: { sleep: async () => {} } });
+  await assert.rejects(store.applyBatch(draw("b1", line(5))), QuotaConflict);
+  assert.equal(reads, MAX_WRITE_ATTEMPTS);
+  assert.equal((await real.collection("pixels").get()).size, 0);
+  assert.equal((await real.doc(`processedBatches/${UID}_b1`).get()).exists, false);
+  assert.equal((await real.doc(`users/${UID}`).get()).data().used, 0);
+});
+
+test("pixels not written after the reservation (crash) are written by the redelivery, quota counted once", emulatorOnly, async () => {
+  const real = emulatorDb(DB);
+  let commits = 0;
+  // The function dies on the second write of the batch (the pixels), after the quota was reserved.
+  const dying = new Proxy(real, {
+    get(target, key) {
+      if (key === "batch")
+        return () => {
+          const write = target.batch();
+          const commit = write.commit.bind(write);
+          write.commit = async () => {
+            if (++commits === 2) throw Object.assign(new Error("instance killed"), { code: 14 });
+            return commit();
+          };
+          return write;
+        };
+      const v = target[key];
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  const opts = { defaultLimit: 20, windowMs: 60_000, now: () => clock };
+  await assert.rejects(createDrawStore(dying, opts).applyBatch(draw("b1", line(5))), /instance killed/);
+  assert.equal((await real.doc(`users/${UID}`).get()).data().used, 5, "quota reserved");
+  assert.equal((await real.doc(`processedBatches/${UID}_b1`).get()).data().state, "reserved");
+  assert.equal((await real.collection("pixels").get()).size, 0);
+
+  const replayed = await createDrawStore(real, opts).applyBatch(draw("b1", line(5)));
+  assert.deepEqual([replayed.duplicate, replayed.accepted.length], [true, 5]);
+  assert.equal((await real.collection("pixels").get()).size, 5);
+  assert.equal((await real.doc(`processedBatches/${UID}_b1`).get()).data().state, "applied");
+  assert.equal((await real.doc(`users/${UID}`).get()).data().used, 5, "not counted twice");
+});
+
+test("a marker written before #180 (no state) is replayed without writing its pixels again", emulatorOnly, async () => {
+  const db = emulatorDb(DB);
+  const outcome = { accepted: [{ x: 1, y: 1, color: 1 }], rejected: [], reason: null, quota: null };
+  await db.doc(`processedBatches/${UID}_old`).set({ uid: UID, outcome, at: new Date(clock) });
+  const store = createDrawStore(db, { defaultLimit: 20, windowMs: 60_000, now: () => clock });
+  const replayed = await store.applyBatch(draw("old", [{ x: 1, y: 1, color: 1 }]));
+  assert.equal(replayed.duplicate, true);
+  assert.equal((await db.collection("pixels").get()).size, 0);
+});
+
+test("the batch markers end applied, and a rejected-only batch never goes through reserved", emulatorOnly, async () => {
+  const { db, send } = setup();
+  await send(draw("ok", line(20)));
+  await send(draw("late", line(2, 1)));
+  assert.equal((await db.doc(`processedBatches/${UID}_ok`).get()).data().state, "applied");
+  assert.equal((await db.doc(`processedBatches/${UID}_late`).get()).data().state, "applied");
+});
+
 test("a burst past the quota is rejected batch by batch, without contention on the user (#169)", emulatorOnly, async () => {
   const { db, send } = setup();
   assert.equal(await send(draw("first", line(20))), 204);
   const before = (await db.doc(`users/${UID}`).get()).updateTime;
-  const statuses = await Promise.all(Array.from({ length: 40 }, (_, i) => send(draw(`burst${i}`, line(256, i + 1)))));
+  const statuses = await Promise.all(Array.from({ length: 40 }, (_, i) => send(draw(`burst${i}`, line(MAX_PIXELS_PER_BATCH, i + 1)))));
   assert.ok(statuses.every((s) => s === 204), `every delivery answered 204, got ${[...new Set(statuses)]}`);
   const user = (await db.doc(`users/${UID}`).get()).data();
   assert.deepEqual([user.used, user.limit], [20, 20]);
@@ -97,7 +225,7 @@ test("a burst past the quota is rejected batch by batch, without contention on t
   assert.ok((await db.doc(`users/${UID}`).get()).updateTime.isEqual(before), "users/{uid} was not rewritten");
   const events = await db.collection("userEvents").where("uid", "==", UID).get();
   assert.equal(events.size, 40);
-  assert.ok(events.docs.every((d) => d.data().reason === "rate_limited" && d.data().pixels.length === 256));
+  assert.ok(events.docs.every((d) => d.data().reason === "rate_limited" && d.data().pixels.length === MAX_PIXELS_PER_BATCH));
   assert.equal((await db.collection("processedBatches").get()).size, 41);
 });
 

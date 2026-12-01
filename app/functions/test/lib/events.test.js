@@ -13,8 +13,8 @@ test("rejects an unknown event type", () => {
 });
 
 const invalid = [
-  ["pixel.draw", { ...valid["pixel.draw"], pixels: [] }, "payload.pixels must have 1 to 256 items"],
-  ["pixel.draw", { ...valid["pixel.draw"], pixels: Array(257).fill({ x: 0, y: 0, color: 0 }) }, "1 to 256 items"],
+  ["pixel.draw", { ...valid["pixel.draw"], pixels: [] }, "payload.pixels must have 1 to 490 items"],
+  ["pixel.draw", { ...valid["pixel.draw"], pixels: Array(491).fill({ x: 0, y: 0, color: 0 }) }, "1 to 490 items"],
   ["pixel.draw", { ...valid["pixel.draw"], pixels: [{ x: 100000, y: 0, color: 0 }] }, "payload.pixels[0].x must be between 0 and 99999"],
   ["pixel.draw", { ...valid["pixel.draw"], pixels: [{ x: 1.5, y: 0, color: 0 }] }, "must be an integer"],
   ["pixel.draw", { ...valid["pixel.draw"], pixels: [{ x: 0, y: 0, color: 0x1000000 }] }, "color must be between"],
@@ -31,7 +31,7 @@ const invalid = [
   ["discord.command", { ...valid["discord.command"], command: undefined }, "payload.command is required"],
   ["discord.command", { ...valid["discord.command"], guildId: "abc" }, "payload.guildId has an invalid format"],
   ["pixel.processed", { ...valid["pixel.processed"], pixels: [{ x: 1, y: 1, color: -1 }] }, "color must be between 0"],
-  ["pixel.processed", { ...valid["pixel.processed"], pixels: Array(257).fill({ x: 0, y: 0, color: 0 }) }, "0 to 256 items"],
+  ["pixel.processed", { ...valid["pixel.processed"], pixels: Array(491).fill({ x: 0, y: 0, color: 0 }) }, "0 to 490 items"],
   ["pixel.processed", { ...valid["pixel.processed"], cleared: "yes" }, "payload.cleared must be a boolean"],
   ["snapshot.requested", { ...valid["snapshot.requested"], reason: "cron" }, "payload.reason must be one of"],
 ];

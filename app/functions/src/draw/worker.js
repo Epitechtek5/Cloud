@@ -6,6 +6,7 @@
 import { DiscordApiError } from "../lib/discordWebhook.js";
 import { createPushHandler } from "../lib/worker.js";
 import { drawReply } from "./rules.js";
+import { MAX_PIXELS_PER_BATCH } from "../lib/events.js";
 
 export const FUNCTION_NAME = "draw-worker";
 
@@ -29,7 +30,7 @@ export function identifyInvalid(body) {
   const uid = payload?.user?.id;
   if (typeof batchId !== "string" || !ID.test(batchId) || typeof uid !== "string" || !SNOWFLAKE.test(uid)) return null;
   const pixels = (Array.isArray(payload.pixels) ? payload.pixels : [])
-    .slice(0, 256)
+    .slice(0, MAX_PIXELS_PER_BATCH)
     .filter((p) => [p?.x, p?.y, p?.color].every(Number.isFinite))
     .map(({ x, y, color }) => ({ x, y, color }));
   return { batchId, uid, pixels };

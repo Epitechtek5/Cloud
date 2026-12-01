@@ -96,4 +96,5 @@ export interface Backend {
   signOut?(): Promise<void>;
 }
 
-export const MAX_DRAW_BATCH = 256;
+/** Pixels per POST /pixels: MAX_PIXELS_PER_BATCH of the functions (one Firestore batched write, #180). */
+export const MAX_DRAW_BATCH = 490;

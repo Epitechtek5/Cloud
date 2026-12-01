@@ -151,10 +151,20 @@ critère « quelques secondes » non tenu).
 
 - **Dessins concurrents sur un même pixel** : dernier écrit gagne, avec l'ordre de `t` (horodatage serveur). Chaque
   pixel est son propre document, donc pas de verrou sur une tuile.
-- **Quota** (`users/{uid}`) : lu et incrémenté dans une transaction (mode `PESSIMISTIC` de la base), pour que deux lots
-  simultanés du même utilisateur ne dépassent pas sa limite.
-- **Pub/Sub livre « au moins une fois »** : le worker crée `processedBatches/{uid}_{batchId}` dans la même transaction
-  que le reste ; si le document existe déjà, le lot a déjà été appliqué et il est ignoré. La clé inclut `uid` : le
+- **Quota** (`users/{uid}`) : concurrence **optimiste**, sans transaction (#180). Le worker lit le quota sans verrou,
+  décide, puis l'écrit avec la précondition `lastUpdateTime` = la date lue (`create` si l'utilisateur n'a pas encore de
+  quota). Si un autre lot du même utilisateur l'a écrit entre-temps, l'écriture échoue en entier et le lot est décidé à
+  nouveau tout de suite, dans le même appel : deux lots simultanés ne dépassent jamais la limite, et aucun n'attend de
+  verrou. Avec une transaction (mode `PESSIMISTIC`), les lots d'un même trait s'attendaient jusqu'à ce que Firestore en
+  annule (`ABORTED: cross-transaction contention`), chaque annulation coûtant un retry Pub/Sub de 10 s ou plus.
+- **Deux écritures par lot** : (1) la **réservation**, petite et la seule qui peut entrer en conflit : le quota, le
+  marqueur (`state: "reserved"`, avec le résultat) et le rejet éventuel (`userEvents`) ; (2) **l'application**, sans
+  condition : les pixels acceptés et le marqueur passé à `"applied"`. Si la fonction meurt entre les deux, la relivraison
+  trouve le marqueur `reserved` et écrit les pixels : ils arrivent en retard, avec un horodatage serveur plus récent, et
+  peuvent alors recouvrir le pixel plus récent d'un autre joueur au même endroit (rare ; le quota reste compté une fois).
+- **Pub/Sub livre « au moins une fois »** : le worker crée `processedBatches/{uid}_{batchId}` dans la même écriture que
+  la réservation du quota ; si le document existe déjà, le lot a déjà été décidé : il n'est pas recompté, ses pixels
+  sont écrits s'il est encore `reserved`, et son résultat est rejoué. La clé inclut `uid` : le
   `batchId` est choisi par le client, il n'est unique que pour un même utilisateur (sinon le lot d'un utilisateur
   pourrait être pris pour celui d'un autre).
 - **TTL** : `processedBatches` et `userEvents` ont un champ `expireAt` (horodatage) que le worker remplit ; Firestore

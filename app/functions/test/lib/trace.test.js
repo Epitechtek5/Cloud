@@ -97,7 +97,7 @@ test("a brush stroke is one trace: gateway -> proxy -> Pub/Sub -> draw worker ->
 
   const store = {
     applyBatch: (b) =>
-      firestoreSpan("transaction draw", async () => ({
+      firestoreSpan("reserve quota", async () => ({
         duplicate: false,
         accepted: b.pixels,
         rejected: [],
@@ -119,7 +119,7 @@ test("a brush stroke is one trace: gateway -> proxy -> Pub/Sub -> draw worker ->
   const byName = Object.fromEntries(spans.map((s) => [s.name, s]));
   assert.deepEqual(
     Object.keys(byName).sort(),
-    ["POST /pixels", "firestore transaction draw", "pixel.draw process", "pixel.draw publish", "pixel.processed publish"].sort(),
+    ["POST /pixels", "firestore reserve quota", "pixel.draw process", "pixel.draw publish", "pixel.processed publish"].sort(),
   );
   // Every span in the gateway's trace, chained parent -> child.
   assert.ok(spans.every((s) => s.spanContext().traceId === GATEWAY_TRACE));
@@ -127,7 +127,7 @@ test("a brush stroke is one trace: gateway -> proxy -> Pub/Sub -> draw worker ->
   assert.equal(parent(byName["POST /pixels"]), "00f067aa0ba902b7");
   assert.equal(parent(byName["pixel.draw publish"]), byName["POST /pixels"].spanContext().spanId);
   assert.equal(parent(byName["pixel.draw process"]), byName["pixel.draw publish"].spanContext().spanId);
-  assert.equal(parent(byName["firestore transaction draw"]), byName["pixel.draw process"].spanContext().spanId);
+  assert.equal(parent(byName["firestore reserve quota"]), byName["pixel.draw process"].spanContext().spanId);
   assert.equal(byName["pixel.draw process"].kind, SpanKind.CONSUMER);
   assert.equal(byName["pixel.draw publish"].kind, SpanKind.PRODUCER);
   assert.equal(byName["POST /pixels"].attributes.correlation_id, "corr-trace-1");

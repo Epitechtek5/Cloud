@@ -33,7 +33,7 @@ Toutes les routes : `Authorization: Bearer <jwt>` (émis par `POST /auth/discord
 { "batchId": "uuid", "pixels": [{ "x": 10, "y": 20, "color": 16711680 }] }
 ```
 
-- Le proxy valide : JWT, `0 <= x,y < 100000`, `0 <= color <= 0xFFFFFF`, 1 à **256** pixels, `batchId` présent.
+- Le proxy valide : JWT, `0 <= x,y < 100000`, `0 <= color <= 0xFFFFFF`, 1 à **490** pixels, `batchId` présent.
 - Il publie **un événement** `pixel.draw` (utilisateur = `sub` du JWT, `batchId`, `correlationId`) et répond `202 { "batchId" }`
   sans attendre. Aucun travail lourd, aucune écriture de grille.
 - `400 { "error": "invalid_request", "details": ["pixels[3].x must be between 0 and 99999", ...] }` si invalide (chemins seulement,
@@ -141,7 +141,7 @@ Voir aussi [data-model.md](data-model.md) §3, « Effacement de la grille ».
 
 ### Côté workers uniquement : `processedBatches/{uid}_{batchId}`
 
-`{ expireAt }`, créé dans la transaction qui applique un lot ; s'il existe déjà, le lot est ignoré (idempotence, Pub/Sub livre au
+`{ expireAt }`, créé avec la réservation du quota d'un lot (`state: reserved`, puis `applied` avec les pixels) ; s'il existe déjà, le lot n'est pas recompté (idempotence, Pub/Sub livre au
 moins une fois). TTL sur `expireAt`, au-delà de la rétention Pub/Sub (7 jours). Invisible pour le navigateur.
 
 ### Règles de sécurité
