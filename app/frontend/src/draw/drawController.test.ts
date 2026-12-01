@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DRAW_BATCH, type Api, type DrawPixel, type RealtimeChannel, type SessionState, type UserEvent } from '../contract';
-import { BATCH_INTERVAL_MS, DrawController, type Notice } from './drawController';
+import { MAX_BRUSH, strokePixels } from '../canvas/brush';
+import { BATCH_INTERVAL_MS, DrawController, MAX_UNKNOWN_QUOTA_PIXELS, type Notice } from './drawController';
 
 function setup(drawImpl?: Api['draw']) {
   let session: (s: SessionState) => void = () => {};
@@ -73,6 +74,38 @@ describe('DrawController', () => {
     ctl.paint([px(7, 7)]);
     ctl.flush();
     ctl.onDelta({ x: 7, y: 7, color: 0xff0000, author: 'me', ts: 1 });
+    expect(ctl.pending.size).toBe(0);
+  });
+
+  it('a delta never drops a pixel not sent yet: the echo of a previous stroke arriving mid-stroke', () => {
+    const { ctl, draw } = setup();
+    ctl.paint([px(1, 1, 0x0000ff)]); // stroke 1
+    ctl.flush();
+    ctl.paint([px(1, 1, 0xff0000)]); // stroke 2 over it, pointer still down
+    ctl.onDelta({ x: 1, y: 1, color: 0x0000ff, author: 'me', ts: 1 }); // stroke 1's echo
+    expect(ctl.pending.get('1,1')?.color).toBe(0xff0000);
+    ctl.flush();
+    vi.runAllTimers();
+    expect(draw.mock.calls.map((c) => c[0])).toEqual([[px(1, 1, 0x0000ff)], [px(1, 1, 0xff0000)]]);
+  });
+
+  it('a delta never drops a pixel waiting in the outbox (a tile opening while a long stroke goes out)', () => {
+    const { ctl, draw, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 10_000, limit: 10_000 });
+    ctl.paint(Array.from({ length: MAX_DRAW_BATCH + 1 }, (_, i) => px(i)));
+    ctl.flush(); // first batch sent, the last pixel waits BATCH_INTERVAL_MS
+    ctl.onDelta({ x: MAX_DRAW_BATCH, y: 0, color: 0x123456, author: 'someone', ts: 1 }); // older pixel in a first snapshot
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS);
+    expect(draw.mock.calls.map((c) => c[0].length)).toEqual([MAX_DRAW_BATCH, 1]);
+  });
+
+  it('a sent pixel stays until its own echo: a delta in another colour is an older state, not the answer', () => {
+    const { ctl } = setup();
+    ctl.paint([px(7, 7, 0xff0000)]);
+    ctl.flush();
+    ctl.onDelta({ x: 7, y: 7, color: 0x00ff00, author: 'someone', ts: 1 });
+    expect(ctl.pending.size).toBe(1);
+    ctl.onDelta({ x: 7, y: 7, color: 0xff0000, author: 'me', ts: 2 });
     expect(ctl.pending.size).toBe(0);
   });
 
@@ -153,6 +186,52 @@ describe('DrawController', () => {
     expect(draw.mock.calls[0]![0]).toHaveLength(5);
     expect(ctl.quota).toEqual({ remaining: 0, limit: 20 });
     expect(notices.filter((n) => /Rate limit reached/.test(n.text))).toHaveLength(1);
+  });
+
+  it('the counter follows the pixels shown: no drop to 0 then jump back up while the batches are on their way', () => {
+    const { ctl, draw, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 100_000, limit: 100_000 });
+    const stroke = Array.from({ length: 4 * MAX_DRAW_BATCH }, (_, i) => px(i % 1000, Math.floor(i / 1000)));
+    ctl.paint(stroke);
+    expect(ctl.quota!.remaining).toBe(100_000 - stroke.length); // counted while drawing, not at the release
+    ctl.flush();
+    expect(ctl.quota!.remaining).toBe(100_000 - stroke.length);
+    vi.advanceTimersByTime(BATCH_INTERVAL_MS * 4);
+    const seen: number[] = [];
+    for (const [i, call] of draw.mock.calls.entries()) {
+      // The server counts one batch more (its users/{uid} update), then its echo comes back.
+      emitUser({ type: 'quota', remaining: 100_000 - (i + 1) * MAX_DRAW_BATCH, limit: 100_000 });
+      seen.push(ctl.quota!.remaining);
+      for (const p of call[0]) ctl.onDelta({ ...p, author: 'me', ts: i });
+      seen.push(ctl.quota!.remaining);
+    }
+    expect(Math.max(...seen)).toBe(100_000 - stroke.length); // never above what is really left
+    expect(ctl.quota!.remaining).toBe(100_000 - stroke.length);
+  });
+
+  it('carries the end of the window, and says it when the limit is reached', () => {
+    const { ctl, notices, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 0, limit: 20, resetAt: Date.now() + 12_000 });
+    expect(ctl.quota).toEqual({ remaining: 0, limit: 20, resetAt: Date.now() + 12_000 });
+    ctl.paint([px(1)]);
+    expect(notices.at(-1)?.text).toMatch(/full again in 12 s/);
+  });
+
+  it('a 10 000 x 10 000 dab paints exactly the quota, quickly, and a further move costs nothing', () => {
+    const { ctl, emitUser } = setup();
+    emitUser({ type: 'quota', remaining: 100_000, limit: 100_000 });
+    const t0 = performance.now();
+    ctl.paint(strokePixels(null, { x: 50_000, y: 50_000 }, MAX_BRUSH, MAX_BRUSH, 0xff0000));
+    expect(ctl.pending.size).toBe(100_000);
+    ctl.paint(strokePixels({ x: 50_000, y: 50_000 }, { x: 50_100, y: 50_100 }, MAX_BRUSH, MAX_BRUSH, 0xff0000));
+    expect(ctl.pending.size).toBe(100_000);
+    expect(performance.now() - t0).toBeLessThan(1_000);
+  });
+
+  it('with no quota known, a huge dab stops at the largest possible limit', () => {
+    const { ctl } = setup();
+    ctl.paint(strokePixels(null, { x: 50_000, y: 50_000 }, MAX_BRUSH, MAX_BRUSH, 0xff0000));
+    expect(ctl.pending.size).toBe(MAX_UNKNOWN_QUOTA_PIXELS);
   });
 
   it('a recolor of a queued pixel does not cost quota', () => {

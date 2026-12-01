@@ -221,6 +221,27 @@ describe('brush stroke, end to end', () => {
     expect(app.stats.deltas).toBe(painted.length);
   });
 
+  it('a second stroke over the first one, before its echo, is sent whole and ends up on the tile', async () => {
+    const { app, canvas, ctl, tools, sent } = setup();
+    await settle();
+    tools.setColor(0x0000ff);
+    pointer(canvas, 'pointerdown', { x: 400, y: 300 });
+    pointer(canvas, 'pointermove', { x: 420, y: 300 });
+    pointer(canvas, 'pointerup', { x: 420, y: 300 });
+    // Stroke 2 in another colour over the same pixels; stroke 1's echo (50 ms) arrives while the pointer is down.
+    tools.setColor(0xff0000);
+    pointer(canvas, 'pointerdown', { x: 400, y: 300 });
+    pointer(canvas, 'pointermove', { x: 420, y: 300 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(app.stats.deltas).toBe(6); // stroke 1 is confirmed...
+    expect([...ctl.pending.values()].every((p) => p.color === 0xff0000)).toBe(true); // ...stroke 2 still shown
+    pointer(canvas, 'pointerup', { x: 420, y: 300 });
+    await vi.runAllTimersAsync();
+    expect(sent.map((b) => b.pixels.map((p) => p.color))).toEqual([Array(6).fill(0x0000ff), Array(6).fill(0xff0000)]);
+    expect(ctl.pending.size).toBe(0);
+    expect(app.stats.deltas).toBe(12);
+  });
+
   it('the inspect tool never draws, even on a drag', async () => {
     const { canvas, tools, draw } = setup();
     tools.setTool('inspect');
