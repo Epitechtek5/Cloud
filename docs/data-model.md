@@ -140,7 +140,7 @@ critère « quelques secondes » non tenu).
 
 ## 5. Cache
 
-- **Rasters** : `Cache-Control: public, max-age=60` servi par la fonction de lecture des tuiles, derrière le CDN du front
+- **Rasters** : `Cache-Control: public, max-age=10` servi par la fonction de lecture des tuiles, derrière le CDN du front
   (question A du contrat). Un raster un peu ancien n'est pas faux : les deltas `t > v` le complètent.
 - **Navigateur** (proposition pour l'adaptateur GCP) : fermer les listeners des tuiles qui sortent de l'écran et garder
   leur image en mémoire ; à leur retour, repartir de la version déjà connue plutôt que du raster.

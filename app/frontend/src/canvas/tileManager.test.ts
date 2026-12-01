@@ -338,8 +338,15 @@ describe('TileManager', () => {
       await flush();
       mgr.setVisible(range(2, 2)); // 0:0 and 1:0 leave together, only one may stay parked
       expect(unsub).toHaveBeenCalledTimes(1);
-      expect(listeners.has('0:0')).toBe(false);
-      expect(listeners.has('1:0')).toBe(true);
+      // The centre tile (1:0) opens first, so it is the oldest of the two and the one evicted.
+      expect(listeners.has('1:0')).toBe(false);
+      expect(listeners.has('0:0')).toBe(true);
+    });
+
+    it('opens the tiles nearest the centre of the range first', () => {
+      const { mgr, events } = setup();
+      mgr.setVisible(range(0, 4));
+      expect(events.filter((e) => e.startsWith('load')).slice(0, 3)).toEqual(['load 2:0', 'load 1:0', 'load 3:0']);
     });
 
     it('a clear evicts the parked tiles instead of reloading them', async () => {

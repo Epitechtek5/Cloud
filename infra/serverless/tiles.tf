@@ -40,7 +40,7 @@ module "tile_renderer" {
   environment_variables = {
     TILES_BUCKET = google_storage_bucket.tiles.name
     # Cache-Control of each raster, followed by the CDN (docs/frontend-contract.md section 2).
-    TILE_MAX_AGE_SECONDS = "60"
+    TILE_MAX_AGE_SECONDS = "10"
     # One render per tile per 1.5 s while a burst lasts; 20 s of work per message.
     RENDER_MIN_INTERVAL_MS = "1500"
     RENDER_BUDGET_MS       = "20000"
@@ -92,8 +92,8 @@ resource "google_storage_bucket_iam_member" "tile_renderer" {
 # the PNG (tEXt chunk Tile-Version), so no function has to add a header.
 #
 # USE_ORIGIN_HEADERS: the CDN follows the Cache-Control the renderer sets on
-# each object (TILE_MAX_AGE_SECONDS, 60 s), so a regenerated raster shows up
-# within a minute and the real-time deltas of the front cover the rest. A raster
+# each object (TILE_MAX_AGE_SECONDS, 10 s), so a regenerated raster shows up
+# within 10 s and the real-time deltas of the front cover the rest. A raster
 # cached from before an /admin clear is ignored by the front (version <= clearedAt).
 resource "google_compute_backend_bucket" "tiles" {
   project     = var.project_id

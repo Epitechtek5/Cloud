@@ -63,7 +63,7 @@ Pour ne pas relire des milliers de documents, chaque tuile a un **raster** rég�
 - `GET /tiles/{tx}/{ty}.png` : PNG 256x256, **alpha 0** pour les pixels jamais peints. `404` si la tuile est vide.
 - **Version** = `t` du pixel le plus récent inclus dans le raster (epoch ms), lue **dans le PNG** : chunk `tEXt` de clé
   `Tile-Version` (`0` sur un 404). Aucun en-tête n'est nécessaire, donc aucune fonction devant le bucket.
-- `Cache-Control: public, max-age=60`, posé sur chaque objet par le renderer : la fraîcheur vient des deltas (section 3), pas du cache.
+- `Cache-Control: public, max-age=10`, posé sur chaque objet par le renderer : la fraîcheur vient des deltas (section 3), pas du cache.
 - Le bucket qui contient les rasters reste **privé** (exigence du sujet) : le load balancer du front le lit par un **backend bucket**,
   comme les fichiers de l'app (même origine, donc pas de CORS ; question A, tranchée en section 6).
 - Côté front (`src/backend/gcp/tiles.ts`) : l'URL de base vient de `tilesBase` dans `/config.json` (optionnel, `/tiles` par défaut,
@@ -164,7 +164,7 @@ temps réel au pixel près (agrégat) ; à valider que c'est acceptable pour le 
 
 ## 5. Budget et limites à connaître
 
-- Au zoom minimum le front ouvre ~100-150 tuiles : autant de listeners et de requêtes de rasters (mis en cache 60 s).
+- Au zoom minimum le front ouvre ~100-150 tuiles : autant de listeners et de requêtes de rasters (mis en cache 10 s ; les tuiles vides (404) sont mémorisées 30 s côté front).
 - Chaque delta coûte une lecture par listener concerné. Une charge de test (brush) multiplie les écritures Firestore : surveiller
   le quota et le budget.
 - Le worker doit écrire `t` côté serveur (`serverTimestamp`) pour un ordre cohérent entre instances.

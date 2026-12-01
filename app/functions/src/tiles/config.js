@@ -27,6 +27,6 @@ export function loadRendererConfig(env = process.env) {
     // Cache-Control of each raster object, which the CDN in front of the bucket follows
     // (docs/frontend-contract.md §2): a regenerated raster shows up within this delay,
     // the real-time deltas of the front cover the rest.
-    cacheMaxAgeSeconds: intIn(env, "TILE_MAX_AGE_SECONDS", 0, 3600, 60),
+    cacheMaxAgeSeconds: intIn(env, "TILE_MAX_AGE_SECONDS", 0, 3600, 10),
   };
 }

@@ -15,7 +15,7 @@ test("defaults: one render per tile per 1.5 s, 60 s of cache", () => {
     budgetMs: 20_000,
     concurrency: 8,
     leaseMs: 25_000,
-    cacheMaxAgeSeconds: 60,
+    cacheMaxAgeSeconds: 10,
   });
 });
 
