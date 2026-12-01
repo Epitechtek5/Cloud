@@ -14,6 +14,9 @@ auth_discord_redirect_uris = [
 discord_proxy_enabled = true
 # One warm proxy: a cold start is past the 3 s Discord waits (#171).
 discord_proxy_min_instances = 1
+# One warm draw-worker: a cold one applies the first batches of a stroke past the
+# 15 s the front waits for their echo.
+draw_worker_min_instances = 1
 
 # Firebase sign-in (#145, #161): Firebase and Authentication enabled by hand on
 # the prd project (README.md "Firebase sign-in"). The key is a public

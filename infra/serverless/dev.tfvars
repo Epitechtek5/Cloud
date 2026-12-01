@@ -23,6 +23,9 @@ firebase_api_key                   = "AIzaSyD14dgecoCySkrf8CdW0mqLB6LdTw51Lnc"
 # discord-proxy (#62, #157): discord-public-key has a version on dev (the public
 # key of the dev application, 1562814087900037260).
 discord_proxy_enabled = true
+# One warm draw-worker: a cold one applies the first batches of a stroke past the
+# 15 s the front waits for their echo.
+draw_worker_min_instances = 1
 
 # Command worker (#64, #157): who may run /admin and /snapshot. Empty: nobody
 # (the worker fails closed). Role id of the canvas admin role in the dev guild
