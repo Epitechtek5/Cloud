@@ -38,10 +38,10 @@ Keep open in browser tabs: the Discord channel, the web app (prd), `$DASH`, Logs
 | Step | Action | What the jury sees | Explain |
 | --- | --- | --- | --- |
 | 1 | `/draw x:500 y:500 color:red` | "thinking…" then "🎨 Pixel (500, 500) painted #ff0000." within a second or two; the pixel appears on the web app | proxy verifies the signature and defers in < 3 s; the command worker publishes `pixel.draw`; the draw worker writes Firestore; the front gets it through its listener |
-| 2 | Brush stroke on the web app | pixels appear for every open browser | `POST /pixels` (202) → `pixel.draw` → draw worker, batch of up to 256 pixels in one transaction |
+| 2 | Brush stroke on the web app | pixels appear for every open browser | `POST /pixels` (202) → `pixel.draw` → draw worker, batch of up to 490 pixels: quota reserved, then pixels written (#180) |
 | 3 | Click a pixel (inspection), or `GET $GW/pixels/500/500` with a session token | colour, author, date | `pixel-reader`, read only, `datastore.viewer` |
 | 4 | `/get x:500 y:500 size:16` | "🖼️ Canvas from (492, 492) to …" with a PNG of the area | read and render in the command worker, no write |
-| 5 | Draw more than 20 pixels in a minute | extra pixels refused: "⏱️ Rate limit reached (20 pixels per minute), try again in N s." on Discord, rejected pixels on the web | quota read and written in the **same transaction** as the pixels: concurrent batches can't exceed it |
+| 5 | Draw more than 20 pixels in a minute | extra pixels refused: "⏱️ Rate limit reached (20 pixels per minute), try again in N s." on Discord, rejected pixels on the web | quota written only if **unchanged since read** (optimistic concurrency, `lastUpdateTime` precondition): concurrent batches can't exceed it, and never wait on a lock |
 | 6 | `/admin pause`, then `/draw` | "⏸️ Drawing is paused, pixel (x, y) was not painted." | `session/state.paused`, checked by the draw worker |
 | 7 | `/admin resume`, `/admin ratelimit user:@x limit:5`; the same from a non-admin | "▶️ Drawing is resumed.", "⏱️ @x can now draw 5 pixel(s) per minute."; non-admin: "⛔ You are not allowed to use this command." | admin = configured role/user ids only, fail closed |
 | 8 | `/snapshot` | "📸 Snapshot requested…", then the message is replaced by a link to the PNG | snapshot worker writes a create-only object, the bucket notification triggers the notifier, which posts a V4 signed URL valid 1 h. The bucket stays private |
@@ -87,7 +87,7 @@ catches what fails five times.
 3. Query `jsonPayload.correlation_id="<id>"`: lines from `discord-proxy`, `command-worker` and `draw-worker`, all
    with the same correlation id.
 4. On a line: *View trace details*. Cloud Trace shows one trace: proxy → `discord.command` publish → command worker →
-   `pixel.draw` publish → draw worker → `firestore transaction draw` → Discord answer. The gaps between publish and
+   `pixel.draw` publish → draw worker → `firestore reserve quota` → `firestore write pixels` → Discord answer. The gaps between publish and
    process are the time spent in the queue.
 5. Other ready-made queries: `docs/observability.md` § Logs Explorer queries (errors, rate-limited users, refused
    admin commands, one user's activity).
@@ -108,11 +108,11 @@ Start it at the beginning of §4: the message needs a few minutes to be dead-let
 
 | Question | Short answer | Doc |
 | --- | --- | --- |
-| What if Pub/Sub delivers a message twice? | Idempotency markers written in the same transaction as the effect; the stored outcome is replayed | `data-model.md` §6 |
+| What if Pub/Sub delivers a message twice? | Idempotency markers written with the effect (same transaction for commands, same batched write as the quota for draws); the stored outcome is replayed, and a draw whose pixels are missing is finished | `data-model.md` §6 |
 | Why not write Firestore from the proxy? | 3 s Discord limit, independent scaling, retries and DLQ; the proxy has no Firestore role at all | `functions.md` § Design choices |
 | How do two people drawing the same pixel interact? | Last write wins on the server timestamp; the document is written whole, never mixed | `data-model.md` |
 | How is a 100 000 × 100 000 grid stored? | One document per drawn pixel, `tile` field for 256×256 tiles; empty cells cost nothing | `data-model.md` |
-| What stops a user from flooding? | Gateway JWT, then a quota in the draw transaction, `max_instances`, then the DLQ | `functions.md` |
+| What stops a user from flooding? | Gateway JWT, then a per-user quota checked by the draw worker, `max_instances`, then the DLQ | `functions.md` |
 | How do you know something is broken? | Dashboard (5xx, backlog, DLQ, function errors), structured logs, traces | `observability.md` |
 | Why these libraries? | Official Google / OpenTelemetry clients only, lockfile, `npm audit` on every PR | `open-source-functions.md` |
 

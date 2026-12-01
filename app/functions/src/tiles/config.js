@@ -20,7 +20,7 @@ export function loadRendererConfig(env = process.env) {
     minIntervalMs: intIn(env, "RENDER_MIN_INTERVAL_MS", 0, 60_000, 1500),
     // Time one message may spend rendering: below the function timeout and the ack deadline of pixel.processed.
     budgetMs: intIn(env, "RENDER_BUDGET_MS", 1000, 300_000, 20_000),
-    // A message can touch up to 256 tiles: how many are rendered at once.
+    // A message can touch up to MAX_PIXELS_PER_BATCH (490) tiles: how many are rendered at once.
     concurrency: intIn(env, "RENDER_CONCURRENCY", 1, 32, 8),
     // How long a renderer owns a tile without checking in (a dead one is replaced after that).
     leaseMs: intIn(env, "RENDER_LEASE_MS", 1000, 300_000, 25_000),

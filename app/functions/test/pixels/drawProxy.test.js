@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDrawProxy } from "../../src/pixels/drawProxy.js";
+import { MAX_PIXELS_PER_BATCH } from "../../src/lib/events.js";
 import { gatewayUser, parseOrigins } from "../../src/pixels/http.js";
 import { createLogger } from "../../src/lib/logger.js";
 import { captureLogs } from "../lib/helpers.js";
@@ -52,7 +53,7 @@ test("400 on an invalid payload, with the paths only", async () => {
     { pixels: batch.pixels },
     { batchId: "bad id", pixels: batch.pixels },
     { batchId: "b", pixels: [] },
-    { batchId: "b", pixels: Array.from({ length: 257 }, (_, i) => ({ x: i, y: 0, color: 0 })) },
+    { batchId: "b", pixels: Array.from({ length: MAX_PIXELS_PER_BATCH + 1 }, (_, i) => ({ x: i % 1000, y: Math.floor(i / 1000), color: 0 })) },
     { batchId: "b", pixels: [{ x: 100000, y: 0, color: 0 }] },
     { batchId: "b", pixels: [{ x: 0, y: -1, color: 0 }] },
     { batchId: "b", pixels: [{ x: 0, y: 0, color: 0x1000000 }] },
