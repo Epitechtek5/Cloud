@@ -112,11 +112,17 @@ export class TileManager<S extends TileSurface = TileSurface> {
       else if (this.graceMs <= 0) this.evict(key, e);
       else if (!this.parked.has(key)) this.parked.set(key, now);
     }
+    // Centre first: the tiles the user is looking at are requested before the prefetch margin.
+    const cx = (keep.tx0 + keep.tx1) / 2;
+    const cy = (keep.ty0 + keep.ty1) / 2;
+    const missing: Array<[number, number]> = [];
     for (let ty = keep.ty0; ty <= keep.ty1; ty++) {
       for (let tx = keep.tx0; tx <= keep.tx1; tx++) {
-        if (!this.entries.has(tileKey(tx, ty))) this.open(tx, ty);
+        if (!this.entries.has(tileKey(tx, ty))) missing.push([tx, ty]);
       }
     }
+    missing.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+    for (const [tx, ty] of missing) this.open(tx, ty);
     this.sweep();
   }
 

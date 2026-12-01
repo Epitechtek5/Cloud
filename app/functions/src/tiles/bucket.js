@@ -38,7 +38,7 @@ export async function mapLimit(items, limit, fn) {
  * @param {object} [options]
  * @param {number} [options.cacheMaxAgeSeconds]  Cache-Control of the rasters, followed by the CDN
  */
-export function createTileBucket(bucket, { cacheMaxAgeSeconds = 60 } = {}) {
+export function createTileBucket(bucket, { cacheMaxAgeSeconds = 10 } = {}) {
   const cacheControl = `public, max-age=${cacheMaxAgeSeconds}`;
   return {
     /**

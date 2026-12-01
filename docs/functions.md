@@ -232,7 +232,7 @@ browser --HTTPS--> LB + Cloud CDN --/tiles/{tx}/{ty}.png--> backend bucket --> b
   Rounding down only ever repeats a pixel on the front, rounding up would lose some.
 - **Delivery** (no function, `infra/serverless/tiles.tf`): the front's load balancer reads the private bucket through a backend bucket
   with Cloud CDN, like the app files. Objects are named `tiles/{tx}/{ty}.png`, the request path; the renderer sets
-  `Cache-Control: public, max-age=60` (`TILE_MAX_AGE_SECONDS`) on each one, and the CDN follows it. A tile never painted or erased
+  `Cache-Control: public, max-age=10` (`TILE_MAX_AGE_SECONDS`) on each one, and the CDN follows it. A tile never painted or erased
   has no object: `404`, an empty tile for the front. The front reads the version inside the PNG and ignores a raster not newer
   than the last clear (a CDN copy can outlive the clear by its max-age).
 - **Clear during a render** (`renderer.js`): the session is read again after the pixels; if `clearedAt` moved in between, the render
