@@ -28,14 +28,18 @@ by the pipeline with the rest of the stack, so dev and prd each have one ("Pixel
 | `admin_refusals` | command worker `admin command refused` | none |
 | `function_errors` | any `ERROR` line of an application function | none (chart grouped by function) |
 
-They rely on the structured logs of `app/functions/src/lib/logger.js` (`jsonPayload.message`, `reason`, `user_id`):
-renaming one of these messages breaks its metric.
+`function_errors`, the function charts and the error-rate and saturation alerts cover the functions listed in
+`local.app_functions` (`monitoring.tf`): a new function must be added there, or it is invisible to all of them.
+
+The log-based metrics rely on the structured logs of `app/functions/src/lib/logger.js` (`jsonPayload.message`,
+`reason`, `user_id`): renaming one of these messages breaks its metric.
 
 ### Demo
 
 1. **Brush burst**: draw with the brush in the web app (or the load test of #76). Within a minute: requests and
    instances of `draw-proxy` and `draw-worker` rise, the `pixel.draw.sub` backlog rises then drains, Firestore writes
-   follow, and `draw_batches` shows `rate_limited` once a user passes 20 pixels per minute.
+   follow, then `tile-renderer` and the `pixel.processed.sub` backlog (the rasters of the touched tiles), and
+   `draw_batches` shows `rate_limited` once a user passes 20 pixels per minute.
 2. **Forced failure**: `scripts/demo-dlq-failure.sh <project_id> [channel]` publishes a broken message. The worker
    answers `400` five times (visible in *function errors* and *push responses* `4xx`), then the message lands in
    `<channel>.dlq.sub` and shows in the **DLQ** row. Inspect it with
@@ -266,7 +270,8 @@ that each alert can be triggered on purpose.
 
 Each policy carries its runbook (`documentation`): what it means and the first actions, shown in the Discord message
 and in the incident. `monitoring.alert.dlq.sub` in the DLQ alert means the alerts themselves did not reach Discord:
-check the secret (email still works).
+check the secret (email still works). An error-rate or saturation alert on `alert-notifier` itself goes through the
+same broken path: it waits in that DLQ and only reaches the email channel.
 
 ### Defense demo
 
