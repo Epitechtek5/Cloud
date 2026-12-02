@@ -4,6 +4,10 @@
 # demo: docs/observability.md.
 
 locals {
+  # Every function of the stack: the dashboard charts, the function_errors
+  # metric and the error-rate and saturation alerts (alerting.tf) all read this
+  # list, so a function missing here is invisible to all of them. Add each new
+  # module "<name>" { source = "./modules/function" } here.
   app_functions = [
     module.health.service_name,
     module.gateway_stub.service_name,
@@ -11,8 +15,10 @@ locals {
     module.draw_worker.service_name,
     module.draw_proxy.service_name,
     module.pixel_reader.service_name,
+    module.tile_renderer.service_name,
     module.snapshot_worker.service_name,
     module.snapshot_notifier.service_name,
+    module.alert_notifier.service_name,
     "discord-proxy", # optional (discord_proxy_enabled), a name in a filter costs nothing
     "auth-discord",  # optional (discord_client_id)
   ]
