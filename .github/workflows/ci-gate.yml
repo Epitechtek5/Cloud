@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
   pull-requests: read
 
 concurrency:
@@ -56,26 +57,55 @@ jobs:
           [ "$FIRESTORE_RULES" = "true" ] && pending="$pending ci-firestore-rules.yml"
           echo "Expected workflows: $pending"
 
+          # The workflow runs of the commit are found through its check runs,
+          # not through `gh run list --commit`: that filter reads a search
+          # index that can miss a commit entirely (it returned nothing for the
+          # head of the release PR #189, and the gate timed out on green runs).
+          # Each check run of GitHub Actions links to its workflow run, which
+          # is then read by id.
+          declare -A wf_of state_of   # run id -> workflow file, "status conclusion"
           deadline=$((SECONDS + 2400))
           failed=0
           while [ -n "$pending" ]; do
+            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
+              --jq '.check_runs[] | select(.app.slug == "github-actions") | .details_url
+                    | capture("/actions/runs/(?<id>[0-9]+)/") | .id' | sort -un)
+            for id in $ids; do
+              # Read a run again only while it may still change the verdict.
+              if [ -n "${wf_of[$id]:-}" ]; then
+                case " $pending " in *" ${wf_of[$id]} "*) ;; *) continue ;; esac
+                [ "${state_of[$id]%% *}" = "completed" ] && continue
+              fi
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" \
+                --jq '"\(.path | split("/") | last) \(.event) \(.status) \(.conclusion)"') || continue
+              read -r wf event status conclusion <<< "$run"
+              if [ "$event" = "pull_request" ]; then
+                wf_of[$id]=$wf
+                state_of[$id]="$status $conclusion"
+              else
+                wf_of[$id]="-"
+              fi
+            done
+
             still=""
             for wf in $pending; do
-              line=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --commit "$SHA" \
-                --event pull_request -L 1 --json status,conclusion \
-                --jq '.[0] | select(. != null) | "\(.status) \(.conclusion)"')
-              status=${line%% *}
-              conclusion=${line#* }
-              if [ "$status" = "completed" ]; then
-                if [ "$conclusion" = "success" ]; then
-                  echo "OK    $wf"
-                else
-                  echo "::error::$wf finished with '$conclusion'"
-                  failed=1
+              # The latest run of the workflow for this commit wins.
+              latest=0
+              for id in "${!wf_of[@]}"; do
+                if [ "${wf_of[$id]}" = "$wf" ] && [ "$id" -gt "$latest" ]; then
+                  latest=$id
                 fi
-              else
-                still="$still $wf"
-              fi
+              done
+              state=${state_of[$latest]:-}
+              case "$state" in
+                "completed success")
+                  echo "OK    $wf" ;;
+                completed\ *)
+                  echo "::error::$wf finished with '${state#completed }'"
+                  failed=1 ;;
+                *)
+                  still="$still $wf" ;;
+              esac
             done
             pending=${still# }
             [ -z "$pending" ] && break
