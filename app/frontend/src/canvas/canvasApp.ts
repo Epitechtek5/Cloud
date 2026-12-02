@@ -125,7 +125,8 @@ export class CanvasApp {
       this.lastStroke = null; // left the grid: do not draw a line across the gap
       return;
     }
-    this.draw.paint(strokePixels(phase === 'start' ? null : this.lastStroke, p, this.tools.size, this.tools.color));
+    const { width, height, color } = this.tools;
+    this.draw.paint(strokePixels(phase === 'start' ? null : this.lastStroke, p, width, height, color));
     this.lastStroke = p;
   }
 
@@ -165,7 +166,7 @@ export class CanvasApp {
       vp: this.vp,
       getTile: (tx, ty) => this.tiles.get(tx, ty),
       pending: this.draw.pending.values(),
-      brush: this.tools.tool === 'brush' && this.hover ? { ...this.hover, size: this.tools.size } : null,
+      brush: this.tools.tool === 'brush' && this.hover ? { ...this.hover, width: this.tools.width, height: this.tools.height } : null,
       selection: this.selection,
       hover: this.hover,
     });

@@ -38,7 +38,9 @@ export function quotaFromDoc(d: Doc, now: number): { event: UserEvent; resetAt: 
   const windowEnd = isTimestamp(d.windowStart) ? d.windowStart.toMillis() + QUOTA_WINDOW_MS : 0;
   const active = now < windowEnd;
   return {
-    event: { type: 'quota', limit: d.limit, remaining: Math.max(0, active ? d.limit - d.used : d.limit) },
+    event: active
+      ? { type: 'quota', limit: d.limit, remaining: Math.max(0, d.limit - d.used), resetAt: windowEnd }
+      : { type: 'quota', limit: d.limit, remaining: d.limit },
     resetAt: active ? windowEnd : null,
   };
 }

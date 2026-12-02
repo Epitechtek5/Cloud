@@ -76,3 +76,14 @@ variable "discord_proxy_min_instances" {
     error_message = "discord_proxy_min_instances must be a non-negative integer."
   }
 }
+
+variable "draw_worker_min_instances" {
+  type        = number
+  default     = 0
+  description = "Instances of draw-worker kept warm. The first batches of a stroke after a pause reach a cold worker and are applied 4 to 22 s late, past the 15 s the front waits for their echo: 1 on dev and prd"
+
+  validation {
+    condition     = var.draw_worker_min_instances >= 0 && floor(var.draw_worker_min_instances) == var.draw_worker_min_instances
+    error_message = "draw_worker_min_instances must be a non-negative integer."
+  }
+}

@@ -46,7 +46,11 @@ export interface SessionState {
 
 export type UserEvent =
   | { type: 'rejected'; reason: 'rate_limited' | 'paused' | 'invalid'; batchId: string; pixels: DrawPixel[] }
-  | { type: 'quota'; remaining: number; limit: number };
+  /**
+   * `resetAt`: epoch ms when the fixed window of the rate limit ends (it starts at the first pixel drawn in it, and
+   * the quota is then full again at once); absent when no window is running.
+   */
+  | { type: 'quota'; remaining: number; limit: number; resetAt?: number };
 
 export type Unsubscribe = () => void;
 

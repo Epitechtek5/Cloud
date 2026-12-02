@@ -54,6 +54,9 @@ module "draw_worker" {
   # batches in flight: past that Cloud Run answers 429, which Pub/Sub counts as
   # a failed delivery attempt and, after 5, dead-letters a valid batch.
   max_instances = 20
+  # A cold start puts the first batches of a stroke 4 to 22 s late, past the
+  # front's 15 s ack: their pixels vanish, then come back. One warm instance.
+  min_instances = var.draw_worker_min_instances
   cpu           = "1"
   memory        = "512M"
   concurrency   = 10

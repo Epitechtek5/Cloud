@@ -18,14 +18,16 @@ function mk<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 export class Toolbar {
   private inspectBtn = mk('button', 'tool', 'Inspect (V)');
   private brushBtn = mk('button', 'tool', 'Brush (B)');
-  private sizeInput = mk('input');
-  private sizeLabel = mk('span', 'muted');
+  private widthInput = mk('input');
+  private heightInput = mk('input');
   private swatches: HTMLButtonElement[] = [];
   private custom = mk('input');
   private quota = mk('div', 'quota muted');
   private banner = mk('div', 'banner hidden', 'Drawing is paused by an admin');
   private toasts = mk('div', 'toasts');
   private toastTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+  private draw: DrawController | undefined;
+  private quotaTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(root: HTMLElement, private tools: ToolState) {
     const panel = mk('aside', 'toolbar');
@@ -35,12 +37,33 @@ export class Toolbar {
     this.inspectBtn.onclick = () => tools.setTool('inspect');
     this.brushBtn.onclick = () => tools.setTool('brush');
 
-    this.sizeInput.type = 'range';
-    this.sizeInput.min = String(MIN_BRUSH);
-    this.sizeInput.max = String(MAX_BRUSH);
-    this.sizeInput.oninput = () => tools.setSize(Number(this.sizeInput.value));
-    const size = mk('label', 'col');
-    size.append(this.sizeLabel, this.sizeInput);
+    // Two number fields (1 to MAX_BRUSH each). A value is applied as soon as it is valid; what is being typed
+    // (empty, 0, out of range) is left alone, and normalised only when the field is left.
+    const sizeField = (input: HTMLInputElement, label: string, set: (n: number) => void): HTMLLabelElement => {
+      input.type = 'number';
+      input.min = String(MIN_BRUSH);
+      input.max = String(MAX_BRUSH);
+      input.step = '1';
+      input.className = 'size';
+      input.oninput = () => {
+        const n = Number(input.value);
+        if (input.value !== '' && Number.isInteger(n) && n >= MIN_BRUSH && n <= MAX_BRUSH) set(n);
+      };
+      input.onchange = () => {
+        if (input.value !== '' && Number.isFinite(Number(input.value))) set(Number(input.value)); // clamped by ToolState
+        input.value = String(input === this.widthInput ? this.tools.width : this.tools.height); // even while focused
+      };
+      const l = mk('label', 'muted', label);
+      l.append(input);
+      return l;
+    };
+    const size = mk('div', 'row size-fields');
+    size.title = `Brush size in pixels, ${MIN_BRUSH} to ${MAX_BRUSH.toLocaleString('en')} ([ and ] change both)`;
+    size.append(
+      mk('span', 'muted', 'Brush'),
+      sizeField(this.widthInput, 'W ', (n) => tools.setWidth(n)),
+      sizeField(this.heightInput, 'H ', (n) => tools.setHeight(n)),
+    );
 
     const palette = mk('div', 'palette');
     for (const c of PALETTE) {
@@ -62,8 +85,8 @@ export class Toolbar {
       if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey) return;
       if (e.key === 'b') tools.setTool('brush');
       else if (e.key === 'v') tools.setTool('inspect');
-      else if (e.key === '[') tools.setSize(tools.size - 1);
-      else if (e.key === ']') tools.setSize(tools.size + 1);
+      else if (e.key === '[') tools.setSize(tools.width - 1, tools.height - 1);
+      else if (e.key === ']') tools.setSize(tools.width + 1, tools.height + 1);
     });
 
     tools.subscribe(() => this.syncTools());
@@ -73,7 +96,27 @@ export class Toolbar {
   /** Reflects the draw controller state (quota, pause). */
   syncDraw(draw: DrawController): void {
     this.banner.classList.toggle('hidden', !draw.paused);
-    this.quota.textContent = draw.quota ? `Pixels left: ${draw.quota.remaining} / ${draw.quota.limit} per minute` : '';
+    this.draw = draw;
+    this.renderQuota();
+  }
+
+  /**
+   * The rate limit is a fixed window that starts at the first pixel drawn in it: the quota comes back whole when it
+   * ends, not little by little. Without the countdown, a counter at 0 that is full again a second later looks broken.
+   */
+  private renderQuota(): void {
+    clearTimeout(this.quotaTimer);
+    const q = this.draw?.quota;
+    if (!q) {
+      this.quota.textContent = '';
+      return;
+    }
+    const wait = q.resetAt === undefined ? 0 : Math.ceil((q.resetAt - Date.now()) / 1000);
+    this.quota.textContent =
+      `Pixels left: ${q.remaining.toLocaleString('en')} / ${q.limit.toLocaleString('en')} per minute` +
+      (wait > 0 ? ` (full again in ${wait} s)` : '');
+    // Next time the shown seconds change; the full quota itself comes from the channel when the window ends.
+    if (wait > 0) this.quotaTimer = setTimeout(() => this.renderQuota(), (q.resetAt! - Date.now()) % 1000 || 1000);
   }
 
   toast(n: Notice): void {
@@ -98,12 +141,17 @@ export class Toolbar {
   }
 
   private syncTools(): void {
-    const { tool, size, color } = this.tools;
+    const { tool, width, height, color } = this.tools;
     this.inspectBtn.classList.toggle('active', tool === 'inspect');
     this.brushBtn.classList.toggle('active', tool === 'brush');
-    this.sizeInput.value = String(size);
-    this.sizeLabel.textContent = `Brush size: ${size} x ${size}`;
-    this.sizeInput.disabled = tool !== 'brush';
+    for (const [input, value] of [
+      [this.widthInput, width],
+      [this.heightInput, height],
+    ] as const) {
+      // Not under the user's fingers: a field being typed in keeps its text until it is left.
+      if (document.activeElement !== input) input.value = String(value);
+      input.disabled = tool !== 'brush';
+    }
     this.swatches.forEach((b, i) => b.classList.toggle('selected', PALETTE[i] === color));
     this.custom.value = rgbToCss(color);
   }
