@@ -77,16 +77,25 @@ locals {
   ]
 
   # Log-based metrics of the application dashboard (google_logging_metric,
-  # infra/serverless/monitoring.tf), and nothing else of Cloud Logging:
-  # roles/logging.configWriter would also manage sinks, log buckets, views and
-  # exclusions, so the pipeline could export every log out of the project or
-  # silently drop the functions' logs.
+  # infra/serverless/monitoring.tf) and log-based alert policies, and nothing
+  # else of Cloud Logging: roles/logging.configWriter would also manage sinks,
+  # log buckets, views and exclusions, so the pipeline could export every log
+  # out of the project or silently drop the functions' logs.
   deploy_log_metrics_permissions = [
     "logging.logMetrics.create",
     "logging.logMetrics.delete",
     "logging.logMetrics.get",
     "logging.logMetrics.list",
     "logging.logMetrics.update",
+    # An alert policy with a condition_matched_log (runner_jobs_pending in
+    # infra/serverless/alerting.tf) is backed by a Cloud Logging notification
+    # rule. roles/monitoring.alertPolicyEditor does not cover it, and the
+    # v1.2.0 deploy of prd failed with a 403 on logging.notificationRules.create.
+    "logging.notificationRules.create",
+    "logging.notificationRules.delete",
+    "logging.notificationRules.get",
+    "logging.notificationRules.list",
+    "logging.notificationRules.update",
   ]
 
   # Kubernetes RBAC objects created by the ARC Helm charts in the runners
@@ -162,8 +171,8 @@ resource "google_project_iam_member" "deploy_iam_bindings" {
 resource "google_project_iam_custom_role" "deploy_log_metrics" {
   project     = var.project_id
   role_id     = "ghaDeployLogMetrics"
-  title       = "GitHub deploy: log-based metrics"
-  description = "Log-based metrics of the application dashboard, without sinks, log buckets or exclusions (infra/access)"
+  title       = "GitHub deploy: log-based metrics and alerts"
+  description = "Log-based metrics of the application dashboard and log-based alert policies, without sinks, log buckets or exclusions (infra/access)"
   permissions = local.deploy_log_metrics_permissions
   stage       = "GA"
 }
