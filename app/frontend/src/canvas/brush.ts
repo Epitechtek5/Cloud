@@ -1,7 +1,8 @@
 import { GRID_SIZE, type DrawPixel, type Rgb } from '../contract';
 
 export const MIN_BRUSH = 1;
-export const MAX_BRUSH = 32;
+/** Width and height each: a 10 000 x 10 000 brush covers far more than any quota, so its pixels are generated lazily. */
+export const MAX_BRUSH = 10_000;
 
 export interface Point {
   x: number;
@@ -34,31 +35,64 @@ export function line(x0: number, y0: number, x1: number, y1: number): Point[] {
   return out;
 }
 
-/** Top-left corner of the size x size square "centered" on a pixel (exact pixel when size is 1). */
+/** Top-left corner of the size-long side "centered" on a pixel (exact pixel when size is 1). */
 export const brushOrigin = (c: number, size: number): number => c - Math.floor(size / 2);
 
-/** Pixels covered by a square brush of `size` centered on `center`, clipped to the grid. */
-export function stamp(center: Point, size: number): Point[] {
-  const x0 = brushOrigin(center.x, size);
-  const y0 = brushOrigin(center.y, size);
-  const out: Point[] = [];
-  for (let y = Math.max(0, y0); y < Math.min(GRID_SIZE, y0 + size); y++) {
-    for (let x = Math.max(0, x0); x < Math.min(GRID_SIZE, x0 + size); x++) out.push({ x, y });
-  }
-  return out;
+/** Half-open rectangle [x0, x1) x [y0, y1) of grid pixels. */
+interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
-/** Brush stroke from `from` (or a single dab when null) to `to`: unique pixels, in grid. */
-export function strokePixels(from: Point | null, to: Point, size: number, color: Rgb): DrawPixel[] {
-  const seen = new Set<number>();
-  const out: DrawPixel[] = [];
-  for (const c of from ? line(from.x, from.y, to.x, to.y) : [to]) {
-    for (const p of stamp(c, size)) {
-      const key = p.y * GRID_SIZE + p.x; // < 1e10, exact as a JS number
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ x: p.x, y: p.y, color });
+/** Footprint of a width x height brush centered on `c`, clipped to the grid (possibly empty). */
+function footprint(c: Point, width: number, height: number): Rect {
+  const x0 = brushOrigin(c.x, width);
+  const y0 = brushOrigin(c.y, height);
+  return {
+    x0: Math.max(0, x0),
+    y0: Math.max(0, y0),
+    x1: Math.min(GRID_SIZE, x0 + width),
+    y1: Math.min(GRID_SIZE, y0 + height),
+  };
+}
+
+/** Pixels of `r` that are not in `skip` (row by row). */
+function* difference(r: Rect, skip: Rect | null): Generator<Point> {
+  for (let y = r.y0; y < r.y1; y++) {
+    const rowSkipped = skip !== null && y >= skip.y0 && y < skip.y1;
+    if (!rowSkipped) {
+      for (let x = r.x0; x < r.x1; x++) yield { x, y };
+      continue;
     }
+    for (let x = r.x0; x < Math.min(r.x1, skip.x0); x++) yield { x, y };
+    for (let x = Math.max(r.x0, skip.x1); x < r.x1; x++) yield { x, y };
   }
-  return out;
+}
+
+/** Pixels covered by a width x height brush centered on `center`, clipped to the grid. */
+export function stamp(center: Point, width: number, height = width): Point[] {
+  return [...difference(footprint(center, width, height), null)];
+}
+
+/**
+ * Brush stroke from `from` (excluded: the previous call painted it) to `to`, or a single dab when `from` is null.
+ * Lazy, because a large brush covers far more pixels than any quota: the caller stops reading once it has enough.
+ *
+ * Each step of the line only adds what the footprint did not cover at the previous step. Along a Bresenham line the
+ * centers move monotonically on each axis, so these strips never overlap one another nor an earlier footprint of the
+ * same segment: every pixel comes once, and a move costs the strip it uncovers, not width x height.
+ */
+export function* strokePixels(from: Point | null, to: Point, width: number, height: number, color: Rgb): Generator<DrawPixel> {
+  if (!from) {
+    for (const p of difference(footprint(to, width, height), null)) yield { x: p.x, y: p.y, color };
+    return;
+  }
+  let prev = footprint(from, width, height);
+  for (const c of line(from.x, from.y, to.x, to.y).slice(1)) {
+    const cur = footprint(c, width, height);
+    for (const p of difference(cur, prev)) yield { x: p.x, y: p.y, color };
+    prev = cur;
+  }
 }

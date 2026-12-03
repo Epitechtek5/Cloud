@@ -22,3 +22,8 @@ output "dlq_subscriptions" {
   description = "Dead-letter pull subscription ids by channel name"
   value       = { for k, s in google_pubsub_subscription.dlq : k => s.id }
 }
+
+output "push_channels" {
+  description = "Channels whose subscription is pushed to a worker (the others are pull subscriptions, possibly without a consumer yet)"
+  value       = sort([for k, c in local.channels : k if c.push != null])
+}

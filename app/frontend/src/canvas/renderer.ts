@@ -13,7 +13,7 @@ export interface RenderState {
   /** Optimistic pixels not yet confirmed by the server. */
   pending: Iterable<{ x: number; y: number; color: Rgb }>;
   /** Footprint preview of the brush under the cursor. */
-  brush: { x: number; y: number; size: number } | null;
+  brush: { x: number; y: number; width: number; height: number } | null;
   getTile: (tx: number, ty: number) => CanvasTileSurface | undefined;
   selection: PixelRef | null;
   hover: PixelRef | null;
@@ -68,11 +68,17 @@ export class Renderer {
       }
     }
 
+    // Up to a whole quota (100 000 pixels) of a large brush: skip what is off screen, set the colour only when it changes.
+    let color = -1;
     for (const p of pending) {
       const a = gridToScreen(vp, p.x, p.y);
+      if (a.sx + vp.scale < 0 || a.sy + vp.scale < 0 || a.sx > vp.width || a.sy > vp.height) continue;
       const x0 = Math.floor(a.sx);
       const y0 = Math.floor(a.sy);
-      ctx.fillStyle = rgbToCss(p.color);
+      if (p.color !== color) {
+        color = p.color;
+        ctx.fillStyle = rgbToCss(color);
+      }
       ctx.fillRect(x0, y0, Math.max(1, Math.floor(a.sx + vp.scale) - x0), Math.max(1, Math.floor(a.sy + vp.scale) - y0));
     }
 
@@ -82,12 +88,12 @@ export class Renderer {
     if (selection) this.outline(vp, selection, ACCENT, 2);
   }
 
-  private brushPreview(vp: Viewport, b: { x: number; y: number; size: number }): void {
-    const a = gridToScreen(vp, brushOrigin(b.x, b.size), brushOrigin(b.y, b.size));
+  private brushPreview(vp: Viewport, b: { x: number; y: number; width: number; height: number }): void {
+    const a = gridToScreen(vp, brushOrigin(b.x, b.width), brushOrigin(b.y, b.height));
     this.ctx.strokeStyle = ACCENT;
     this.ctx.lineWidth = 2;
     this.ctx.setLineDash([4, 3]);
-    this.ctx.strokeRect(a.sx, a.sy, Math.max(b.size * vp.scale, 3), Math.max(b.size * vp.scale, 3));
+    this.ctx.strokeRect(a.sx, a.sy, Math.max(b.width * vp.scale, 3), Math.max(b.height * vp.scale, 3));
     this.ctx.setLineDash([]);
   }
 

@@ -21,12 +21,13 @@ service cloud.firestore {
     }
 
     // One document per painted pixel: {x, y, tile, c, a, an, t}.
-    // A tile holds at most 256 x 256 = 65536 pixels, so the front's per-tile
-    // query never needs more. The limit caps what a single query can read
-    // (and bill) if someone queries the whole collection instead.
+    // 10000 is the largest limit Firestore accepts on these queries (the
+    // emulator does not check it); the front pages a tile past it. The limit
+    // caps what a single query can read (and bill) if someone queries the
+    // whole collection instead.
     match /pixels/{pixel} {
       allow get: if signedIn();
-      allow list: if signedIn() && request.query.limit <= 65536;
+      allow list: if signedIn() && request.query.limit <= 10000;
       allow write: if false;
     }
 

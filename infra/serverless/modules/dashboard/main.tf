@@ -163,7 +163,7 @@ locals {
     title = "How to read this dashboard"
     text = {
       format  = "MARKDOWN"
-      content = "Pixel canvas, **${var.env}**. Path of a draw: API Gateway → `draw-proxy` → `pixel.draw` → `draw-worker` → Firestore → `pixel.processed`. A brush burst shows as a spike of requests and instances, a backlog that rises then drains, and Firestore writes. A failing worker shows in *failures*, then in the **DLQ** rows after 5 attempts. Logs and traces: `docs/observability.md`."
+      content = "Pixel canvas, **${var.env}**. Path of a draw: API Gateway → `draw-proxy` → `pixel.draw` → `draw-worker` → Firestore → `pixel.processed` → `tile-renderer` → tiles bucket. A brush burst shows as a spike of requests and instances, a backlog that rises then drains, Firestore writes, then tile renders and bucket writes. A failing worker shows in *failures*, then in the **DLQ** rows after 5 attempts. Logs and traces: `docs/observability.md`."
     }
   }
 

@@ -29,9 +29,10 @@ module "pubsub" {
 |---|---|---|---|---|
 | `discord.command` | Discord proxy | command worker | 60 s | 5 |
 | `pixel.draw` | draw proxy, command worker (`/draw`) | draw worker | 30 s | 5 |
-| `pixel.processed` | draw worker, command worker (`/admin clear`) | real-time fan-out | 30 s | 5 |
+| `pixel.processed` | draw worker, command worker (`/admin clear`) | tile renderer | 30 s | 5 |
 | `snapshot.requested` | command worker | snapshot worker | 300 s | 5 |
 | `snapshot.ready` | Cloud Storage (object finalized in the snapshots bucket) | snapshot notifier | 60 s | 5 |
+| `monitoring.alert` | Cloud Monitoring (incidents of the alert policies, #75) | alert notifier (posts to Discord) | 30 s | 5 |
 
 `snapshot.ready` is the GCS object event of the snapshots bucket: a storage notification
 (`infra/serverless/snapshots.tf`, `JSON_API_V1` payload, custom attribute `event_type=snapshot.ready`) publishes it

@@ -16,7 +16,7 @@ run "creates_topics_subscriptions_and_dlqs_for_every_channel" {
   command = plan
 
   assert {
-    condition     = toset(keys(google_pubsub_topic.main)) == toset(["discord.command", "pixel.draw", "pixel.processed", "snapshot.requested", "snapshot.ready"])
+    condition     = toset(keys(google_pubsub_topic.main)) == toset(["discord.command", "pixel.draw", "pixel.processed", "snapshot.requested", "snapshot.ready", "monitoring.alert"])
     error_message = "Unexpected set of topics."
   }
 
@@ -75,6 +75,11 @@ run "push_uses_an_oidc_token" {
   assert {
     condition     = length(google_pubsub_subscription.main["discord.command"].push_config) == 0
     error_message = "Other channels stay in pull mode."
+  }
+
+  assert {
+    condition     = tolist(output.push_channels) == tolist(["pixel.draw"])
+    error_message = "push_channels lists the pushed channels only (the backlog alert watches them)."
   }
 }
 

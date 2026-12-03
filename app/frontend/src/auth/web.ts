@@ -2,7 +2,11 @@ import { exchangeCode } from './exchange';
 import { challengeS256, randomString } from './pkce';
 import { AuthError, isFresh, type AuthProvider, type Session } from './types';
 
-/** sessionStorage-like. Only the short-lived `state` and PKCE verifier live there, never a token. */
+/**
+ * sessionStorage-like: the `state` and PKCE verifier of a login in progress, and the session itself (#173), so
+ * that a reload in the same tab keeps it until the JWT expires. Closing the tab clears it; nothing goes to
+ * `localStorage`, a cookie or the URL.
+ */
 export interface KeyValueStore {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
@@ -24,6 +28,7 @@ export interface WebAuthDeps {
 const K_STATE = 'oauth.state';
 const K_VERIFIER = 'oauth.verifier';
 const K_RETURN = 'oauth.return';
+const K_SESSION = 'auth.session';
 const OAUTH_PARAMS = ['code', 'state', 'error', 'error_description'];
 
 /** Drops the OAuth parameters but keeps every other one verbatim (URLSearchParams would turn `?debug` into `?debug=`). */
@@ -33,7 +38,26 @@ const stripOAuth = (search: string): string => {
 };
 const AUTHORIZE = 'https://discord.com/oauth2/authorize';
 
-/** Authorization-code + PKCE flow, scope `identify` only. The token is kept in memory. */
+/** A stored session, kept only if it has the shape of one (the storage is readable and writable by the page). */
+function parseSession(raw: string | null): Session | null {
+  if (!raw) return null;
+  try {
+    const s = JSON.parse(raw) as Partial<Session> | null;
+    if (
+      typeof s?.token !== 'string' ||
+      typeof s.expiresAt !== 'number' ||
+      typeof s.user?.id !== 'string' ||
+      typeof s.user.username !== 'string' ||
+      (s.firebaseToken !== undefined && typeof s.firebaseToken !== 'string')
+    )
+      return null;
+    return { user: { id: s.user.id, username: s.user.username }, token: s.token, expiresAt: s.expiresAt, firebaseToken: s.firebaseToken };
+  } catch {
+    return null;
+  }
+}
+
+/** Authorization-code + PKCE flow, scope `identify` only. The session is kept in sessionStorage (this tab only). */
 export class WebAuth implements AuthProvider {
   session: Session | null = null;
 
@@ -76,7 +100,14 @@ export class WebAuth implements AuthProvider {
       this.clearCallback(url);
       throw new AuthError('Discord login was cancelled.', 'login_required');
     }
-    if (!code) return isFresh(this.session) ? this.session : null;
+    if (!code) {
+      if (isFresh(this.session)) return this.session;
+      // A reload in the same tab: the session survives until the JWT expires.
+      const stored = parseSession(this.d.storage.getItem(K_SESSION));
+      if (isFresh(stored)) return (this.session = stored);
+      this.d.storage.removeItem(K_SESSION);
+      return null;
+    }
 
     const expected = this.d.storage.getItem(K_STATE);
     const verifier = this.d.storage.getItem(K_VERIFIER);
@@ -89,16 +120,25 @@ export class WebAuth implements AuthProvider {
     }
     const { session } = await exchangeCode(this.d.fetch, this.d.apiBase, { code, redirectUri: this.redirectUri, codeVerifier: verifier });
     this.session = session;
+    try {
+      this.d.storage.setItem(K_SESSION, JSON.stringify(session));
+    } catch {
+      // Storage full or disabled: the session still works in memory, a reload asks for a new login.
+    }
     return session;
   }
 
   async token(): Promise<string> {
-    if (!isFresh(this.session)) throw new AuthError('Session expired, please log in again.', 'login_required');
+    if (!isFresh(this.session)) {
+      this.d.storage.removeItem(K_SESSION);
+      throw new AuthError('Session expired, please log in again.', 'login_required');
+    }
     return this.session.token;
   }
 
   logout(): void {
     this.session = null;
+    this.d.storage.removeItem(K_SESSION);
   }
 
   private clearCallback(url: URL): void {
