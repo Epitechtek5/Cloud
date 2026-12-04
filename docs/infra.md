@@ -64,7 +64,7 @@ CI of both environments, and the destroy and re-apply cycles of dev never take t
 | `ci-terraform` | PR touching `infra/**` | `fmt -check`, `validate` of the 4 stacks, `terraform test` of the modules, tflint, checkov; then `plan` of foundation and serverless on dev **and** prd, posted as a PR comment | `gha-plan` (read-only), not bound to an Environment |
 | `ci-functions`, `ci-frontend`, `ci-firestore-rules` | PR, path-filtered | tests, coverage thresholds, `npm audit`, Firestore rules in the emulator | none |
 | `ci-security` | every PR, push to `main` | gitleaks (blocking: PR range, full history on `main`), semgrep (non-blocking) | none |
-| `ci-gate` | every PR | the **only required check**: waits for the path-filtered workflows that apply to the PR | none |
+| `ci-gate` | PR to `dev` or `main` | the required check of both (with `only-dev` on `main`): waits for the path-filtered workflows that apply to the PR | none |
 | `pr-title` | PR | title follows Conventional Commits (it becomes the squash commit read by semantic-release) | none |
 | `check-source-branch` | PR to `main` | only `dev` can be merged into `main` | none |
 | `release` | push to `main` | semantic-release: `vX.Y.Z` tag and GitHub release, pushed with a GitHub App token so that the tag triggers `deploy` | release GitHub App |

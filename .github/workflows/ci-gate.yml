@@ -1,10 +1,11 @@
 name: ci-gate
 
-# Always runs on PRs to main, so the required check exists even when the
-# path-filtered CI workflows are skipped.
+# Always runs on PRs to dev and main, so the required check exists even when
+# the path-filtered CI workflows are skipped. Required on both: dev deploys on
+# every merge, so a red CI must not reach it either.
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, main]
 
 permissions:
   contents: read
