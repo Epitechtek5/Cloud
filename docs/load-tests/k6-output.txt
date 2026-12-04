@@ -1,0 +1,54 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+     execution: local
+        script: scripts/load/pixels.k6.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 300 max VUs, 4m0s max duration (incl. graceful stop):
+              * pixels: Up to 60.00 iterations/s for 3m30s over 3 stages (maxVUs: 120-300, gracefulStop: 30s)
+
+  █ THRESHOLDS 
+
+    checks
+    ✓ 'rate>0.99' rate=100.00%
+
+    http_req_duration
+    ✓ 'p(95)<1000' p(95)=429.69ms
+
+    http_req_failed
+    ✓ 'rate<0.01' rate=0.00%
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 21628   103.260793/s
+    checks_succeeded...: 100.00% 21628 out of 21628
+    checks_failed......: 0.00%   0 out of 21628
+
+    ✓ accepted (202)
+    ✓ batch id echoed
+
+    CUSTOM
+    pixels_sent....................: 108140 516.303966/s
+
+    HTTP
+    http_req_duration..............: avg=245.64ms min=100.1ms  med=211.79ms max=4.27s p(90)=335.51ms p(95)=429.69ms
+      { expected_response:true }...: avg=245.64ms min=100.1ms  med=211.79ms max=4.27s p(90)=335.51ms p(95)=429.69ms
+    http_req_failed................: 0.00%  0 out of 10814
+    http_reqs......................: 10814  51.630397/s
+
+    EXECUTION
+    iteration_duration.............: avg=247.39ms min=100.32ms med=212.27ms max=4.38s p(90)=341.62ms p(95)=436.68ms
+    iterations.....................: 10814  51.630397/s
+    vus............................: 1      min=0          max=38 
+    vus_max........................: 120    min=120        max=120
+
+    NETWORK
+    data_received..................: 3.1 MB 15 kB/s
+    data_sent......................: 6.6 MB 31 kB/s
+
+pixels ✓ [ 100% ] 000/120 VUs  3m29.4s/3m30s  02.41 iters/s

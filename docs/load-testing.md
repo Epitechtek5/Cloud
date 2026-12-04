@@ -156,7 +156,35 @@ How to read these numbers, and what they do not show:
 
 | Date | Rate and duration | Identities | Peak instances (proxy / worker) | Peak backlog | Drain time | p95 latency | Error rate | DLQ | Capture |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| _not run yet_ | | | | | | | | | |
+| 2026-12-04, Raphael-Clenet, dev | k6 `RUN_ID=fin1`: 10 814 requests of 10 pixels (52 req/s on average, 60 planned at the plateau), 3 min 30 s from 13:39:14 UTC | **1** account | 10 / 20, **both at their ceiling** | 8 585 messages (13:45 UTC) | k6 ended 13:42:44, backlog back to 0 at 13:57 (about 14 min) | gateway side (k6): 430 ms. `draw-worker`: 8 to 11.5 s | 0 % at the gateway (every request `202`); **4 773 batches (44 %) dead-lettered** | **232 to 5 005: did not stay at 0** | [`app-dashboard-series.png`](load-tests/app-dashboard-series.png), [median trace](load-tests/app-trace-median.png), [slowest worker span](load-tests/app-trace-slowest.png), [k6](load-tests/k6-output.txt) |
+
+How to read this run, and what it does not show:
+
+- **The entry holds.** Gateway, `draw-proxy` and the queue took 10 814 requests with no error, p95 430 ms, max 4.3 s, and
+  the three k6 thresholds pass. `draw-proxy` scaled to its ceiling of 10 instances, `draw-worker` to its ceiling of 20.
+- **The worker side does not.** The batches of one user all update the same quota document `users/{uid}`. At about
+  50 batches a second the optimistic reservation of #181 loses the race again and again: the worker logs
+  `QuotaConflict: the quota changed since it was read`, retries (up to `MAX_WRITE_ATTEMPTS`, 25) and each batch holds
+  its slot for seconds. The 20 instances at concurrency 10 are then full (Cloud Run answers "aborted after waiting too
+  long for an available instance", 391 times in the logs), Pub/Sub redelivers, and a batch is dead-lettered after 5
+  attempts (`max_delivery_attempts`). The result is a queue that grows to 8 585 messages and 44 % of the batches in the
+  DLQ, so their pixels were not written.
+- **This is the worst case for that mechanism, not a typical load**: one account sending about 520 pixels a second.
+  Several accounts would spread the conflicts over several documents. That is a hypothesis: it was **not tested** (one
+  test identity), and a second run with several accounts or with one account at a lower rate is needed to say it.
+- The test therefore did what it is for: it found a limit. The DLQ criterion of step 3 of "Run it" ("stays at 0") is **not met**, and the
+  DLQ of dev now holds 4 773 more messages than before the run (232 before): they are not redriven.
+- **Reading the traces.** The median trace ([`app-trace-median.txt`](load-tests/app-trace-median.txt)) shows
+  `POST /pixels` and `pixel.draw publish` in 27 ms, then **257 s** in the queue before `pixel.draw process`, which
+  itself takes 10.6 s. The slowest one ([`app-trace-slowest.txt`](load-tests/app-trace-slowest.txt)) is a
+  `pixel.draw process` of 12.6 s with about 25 attempts of `firestore reserve quota`; it has no `POST /pixels` root span
+  (the console reports a missing parent), so it only measures the worker. The two traces are the median and the
+  maximum of the duration of the first span found for each correlation id among the first 3 000 traces of the run, not
+  an end-to-end latency.
+- **A discrepancy not explained**: the panel "requests per second" of `draw-proxy` reaches about 120 req/s while k6
+  sent 60 at most. The k6 count is the reference for the request rate; the panel is used here for the shape of the curves.
+- The charts are the series of the dashboard panels read from the Monitoring API, as for the foundation test; the
+  console screenshots taken in parallel are not in the repository.
 
 ## Open-source entries
 
