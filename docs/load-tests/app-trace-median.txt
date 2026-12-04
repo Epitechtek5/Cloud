@@ -1,0 +1,79 @@
+trace 25316752f84c2a995743c7a790188364  correlation_id=lt-fin1-20261204133914-5467
+     0.0 ms  +   26.8 ms  pixel.draw publish
+     0.0 ms  +   27.3 ms  POST /pixels
+257184.0 ms  +10563.0 ms  pixel.draw process
+257184.0 ms  +  404.6 ms  firestore reserve quota
+257184.0 ms  +   22.6 ms  BatchGetDocuments
+257207.0 ms  +  381.7 ms  Batch.Commit
+257591.0 ms  +  453.8 ms  firestore reserve quota
+257591.0 ms  +    9.8 ms  BatchGetDocuments
+257602.0 ms  +  443.0 ms  Batch.Commit
+258131.0 ms  +   31.3 ms  BatchGetDocuments
+258131.0 ms  +  581.3 ms  firestore reserve quota
+258163.0 ms  +  549.6 ms  Batch.Commit
+258721.0 ms  +  304.6 ms  firestore reserve quota
+258721.0 ms  +    9.1 ms  BatchGetDocuments
+258730.0 ms  +  295.0 ms  Batch.Commit
+259038.0 ms  +  287.1 ms  firestore reserve quota
+259038.0 ms  +   23.7 ms  BatchGetDocuments
+259062.0 ms  +  263.0 ms  Batch.Commit
+259420.0 ms  +  265.4 ms  firestore reserve quota
+259420.0 ms  +   12.5 ms  BatchGetDocuments
+259433.0 ms  +  252.5 ms  Batch.Commit
+259809.0 ms  +  257.7 ms  firestore reserve quota
+259809.0 ms  +   12.0 ms  BatchGetDocuments
+259821.0 ms  +  245.2 ms  Batch.Commit
+260164.0 ms  +  407.3 ms  firestore reserve quota
+260164.0 ms  +    9.2 ms  BatchGetDocuments
+260173.0 ms  +  397.7 ms  Batch.Commit
+260640.0 ms  +  267.6 ms  firestore reserve quota
+260640.0 ms  +    9.3 ms  BatchGetDocuments
+260650.0 ms  +  257.8 ms  Batch.Commit
+260914.0 ms  +  428.8 ms  firestore reserve quota
+260914.0 ms  +   13.4 ms  BatchGetDocuments
+260928.0 ms  +  414.9 ms  Batch.Commit
+261504.0 ms  +    9.8 ms  BatchGetDocuments
+261504.0 ms  +  481.2 ms  firestore reserve quota
+261514.0 ms  +  470.5 ms  Batch.Commit
+262066.0 ms  +  346.9 ms  firestore reserve quota
+262066.0 ms  +   11.1 ms  BatchGetDocuments
+262078.0 ms  +  335.3 ms  Batch.Commit
+262561.0 ms  +  347.8 ms  firestore reserve quota
+262561.0 ms  +   14.8 ms  BatchGetDocuments
+262577.0 ms  +  332.3 ms  Batch.Commit
+262942.0 ms  +   11.4 ms  BatchGetDocuments
+262942.0 ms  +  296.3 ms  firestore reserve quota
+262954.0 ms  +  284.6 ms  Batch.Commit
+263287.0 ms  +  243.4 ms  firestore reserve quota
+263287.0 ms  +    9.5 ms  BatchGetDocuments
+263297.0 ms  +  233.5 ms  Batch.Commit
+263568.0 ms  +  341.6 ms  firestore reserve quota
+263568.0 ms  +   12.4 ms  BatchGetDocuments
+263581.0 ms  +  328.8 ms  Batch.Commit
+263911.0 ms  +  286.6 ms  firestore reserve quota
+263911.0 ms  +    8.1 ms  BatchGetDocuments
+263919.0 ms  +  278.1 ms  Batch.Commit
+264321.0 ms  +  292.4 ms  firestore reserve quota
+264321.0 ms  +   11.6 ms  BatchGetDocuments
+264333.0 ms  +  280.3 ms  Batch.Commit
+264748.0 ms  +    9.3 ms  BatchGetDocuments
+264748.0 ms  +  234.4 ms  firestore reserve quota
+264758.0 ms  +  224.7 ms  Batch.Commit
+265039.0 ms  +    8.9 ms  BatchGetDocuments
+265039.0 ms  +  292.6 ms  firestore reserve quota
+265048.0 ms  +  283.2 ms  Batch.Commit
+265502.0 ms  +  331.7 ms  firestore reserve quota
+265502.0 ms  +   11.6 ms  BatchGetDocuments
+265514.0 ms  +  319.7 ms  Batch.Commit
+265998.0 ms  +    8.3 ms  BatchGetDocuments
+265998.0 ms  +  335.3 ms  firestore reserve quota
+266007.0 ms  +  326.7 ms  Batch.Commit
+266342.0 ms  +    9.5 ms  BatchGetDocuments
+266342.0 ms  +  282.7 ms  firestore reserve quota
+266351.0 ms  +  272.9 ms  Batch.Commit
+266784.0 ms  +  563.7 ms  firestore reserve quota
+266784.0 ms  +   15.0 ms  BatchGetDocuments
+266799.0 ms  +  548.3 ms  Batch.Commit
+267358.0 ms  +  388.8 ms  firestore reserve quota
+267358.0 ms  +   10.4 ms  BatchGetDocuments
+267368.0 ms  +  377.8 ms  Batch.Commit

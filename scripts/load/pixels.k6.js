@@ -34,7 +34,7 @@
 // A request is answered 202 as soon as the batch is queued, whatever the user's rate limit says:
 // the draw worker applies the limit afterwards and rejects what is over it. Rejected pixels still
 // go through the queue and the worker, so they load the system, but they are not written. To
-// write them all, raise the limit of each test identity first (/admin ratelimit, max 1000 per
+// write them all, raise the limit of each test identity first (/admin ratelimit, max 100000 per
 // minute and per user), see docs/load-testing.md.
 import http from "k6/http";
 import encoding from "k6/encoding";
