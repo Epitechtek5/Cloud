@@ -142,6 +142,12 @@ locals {
             plotType       = "LINE"
             targetAxis     = "Y1"
             legendTemplate = s.legend
+            # On a short time range the console aligns on less than the
+            # alignmentPeriod below. Cloud Run, Pub/Sub and log-based metrics
+            # write one point a minute: ALIGN_RATE over 30 s then shows twice the
+            # real rate (draw-proxy at about 120 req/s for the 60 req/s of the
+            # load test of #195), and ALIGN_DELTA is no longer per minute.
+            minAlignmentPeriod = "60s"
             timeSeriesQuery = {
               timeSeriesFilter = {
                 filter = s.filter

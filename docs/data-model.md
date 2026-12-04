@@ -153,9 +153,12 @@ critère « quelques secondes » non tenu).
   pixel est son propre document, donc pas de verrou sur une tuile.
 - **Quota** (`users/{uid}`) : concurrence **optimiste**, sans transaction (#180). Le worker lit le quota sans verrou,
   décide, puis l'écrit avec la précondition `lastUpdateTime` = la date lue (`create` si l'utilisateur n'a pas encore de
-  quota). Si un autre lot du même utilisateur l'a écrit entre-temps, l'écriture échoue en entier et le lot est décidé à
-  nouveau tout de suite, dans le même appel : deux lots simultanés ne dépassent jamais la limite, et aucun n'attend de
-  verrou. Avec une transaction (mode `PESSIMISTIC`), les lots d'un même trait s'attendaient jusqu'à ce que Firestore en
+  quota). Si une autre instance l'a écrit entre-temps, l'écriture échoue en entier et le lot est décidé à nouveau tout
+  de suite, dans le même appel : deux lots simultanés ne dépassent jamais la limite, et aucun n'attend de verrou. Sur
+  une instance, les lots d'un même utilisateur qui arrivent pendant une réservation de cet utilisateur l'attendent,
+  puis sont réservés ensemble, dans leur ordre d'arrivée : une lecture et une écriture pour tout le groupe. Ce sont
+  donc les instances qui se disputent `users/{uid}`, et non plus chaque lot (test de charge de #195 : un compte à
+  environ 50 lots par seconde perdait la course jusqu'à la DLQ). Avec une transaction (mode `PESSIMISTIC`), les lots d'un même trait s'attendaient jusqu'à ce que Firestore en
   annule (`ABORTED: cross-transaction contention`), chaque annulation coûtant un retry Pub/Sub de 10 s ou plus.
 - **Deux écritures par lot** : (1) la **réservation**, petite et la seule qui peut entrer en conflit : le quota, le
   marqueur (`state: "reserved"`, avec le résultat) et le rejet éventuel (`userEvents`) ; (2) **l'application**, sans
