@@ -163,10 +163,10 @@ jobs:
             "$RUNNER_TEMP/in/architecture-input.json" docs/architecture/architecture.json docs/architecture/architecture.d2
           d2 docs/architecture/architecture.d2 docs/architecture/architecture.svg
 
-      # The reference diagram is written by hand (docs/architecture.md): only
-      # its SVG is rebuilt here, so it cannot drift from its source.
+      # The reference diagram is drawn by hand (docs/architecture.md): only
+      # its SVGs are regenerated here, so they cannot drift from their source.
       - name: Render the reference diagram
-        run: d2 docs/architecture/pixel-canvas.d2 docs/architecture/pixel-canvas.svg
+        run: python3 -I docs/architecture/reference/figures.py
 
       - name: Open a pull request
         env:
