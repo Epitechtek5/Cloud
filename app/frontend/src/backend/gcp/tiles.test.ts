@@ -36,6 +36,23 @@ describe('loadTile', () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
+  it('does not ask again for a tile that was empty, until the delay passes', async () => {
+    let t = 0;
+    const f = vi.fn(async () => new Response(null, { status: 404 }));
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const mkSource = () => createTileSource({ base: '/tiles', fetch: f as unknown as typeof fetch, now: () => t, storage });
+    const source = mkSource();
+    await source.loadTile(1, 2, signal);
+    await source.loadTile(1, 2, signal);
+    expect(f).toHaveBeenCalledTimes(1);
+    await mkSource().loadTile(1, 2, signal); // after a reload
+    expect(f).toHaveBeenCalledTimes(1);
+    t = 30_000;
+    expect(await source.loadTile(1, 2, signal)).toEqual({ rgba: null, version: 0 });
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
   it('fails (so the tile is retried) on server errors', async () => {
     await expect(mk(new Response(null, { status: 503 })).source.loadTile(0, 0, signal)).rejects.toThrow('HTTP 503');
   });

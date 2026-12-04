@@ -96,7 +96,7 @@ describe('subscribeUserEvents', () => {
   it('turns the quota document into events and announces the full quota when the window ends', () => {
     const { user, events } = setup();
     user({ limit: 20, used: 18, windowStart: ts(clock - 10_000) });
-    expect(events).toEqual([{ type: 'quota', remaining: 2, limit: 20 }]);
+    expect(events).toEqual([{ type: 'quota', remaining: 2, limit: 20, resetAt: clock + 50_000 }]);
     vi.advanceTimersByTime(49_999);
     expect(events).toHaveLength(1);
     clock += 50_000;

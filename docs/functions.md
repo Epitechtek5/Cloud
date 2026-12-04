@@ -58,10 +58,10 @@ absorbs the burst (visible on the dashboard, `docs/observability.md`).
 | --- | --- | --- |
 | **Proxy + queue + worker** for every write | The proxy answers in milliseconds (Discord requires 3 s, the web wants a fast 202); the worker scales on its own, retries, and dead-letters what keeps failing. A burst of brush strokes becomes a backlog, not errors | `pubsub.md` |
 | **Push subscriptions** (not pull) | Scale to zero: no instance polls an empty queue. Each push is OIDC-signed by a dedicated identity, the only invoker of its worker | `infra/serverless/pubsub.tf` |
-| **At-least-once + idempotency markers** | Pub/Sub redelivers. `processedCommands/{interaction}` and `processedBatches/{batch}` are written **in the same transaction** as the effect, so a redelivery changes nothing and replays the stored outcome (quota counted once) | `data-model.md` §6 |
+| **At-least-once + idempotency markers** | Pub/Sub redelivers. `processedCommands/{interaction}` is written **in the same transaction** as the effect, and `processedBatches/{batch}` **in the same batched write** as the quota (then moved to `applied` with the pixels), so a redelivery changes nothing, finishes a batch whose pixels are missing, and replays the stored outcome (quota counted once) | `data-model.md` §6 |
 | **One document per pixel**, `tile` field, 256×256 tiles | 10¹⁰ cells can't be one document or one array. A pixel written whole is never half from one draw and half from another (last write wins on the server timestamp). Tiles give the front one listener per visible square | `data-model.md` |
 | **Clear = new generation** (`clearedAt` + `epoch`) | Deleting up to 10¹⁰ documents is neither fast nor cheap. Pixels older than `clearedAt` count as erased everywhere | `discord-bot.md` |
-| **Rate limit in the transaction** (fixed 60 s window, 20 px default, per-user override) | Read and written with the pixels, so concurrent batches of one user can never exceed the limit; partial acceptance keeps the first pixels of a stroke | `src/draw/rules.js` |
+| **Rate limit with optimistic concurrency** (fixed 60 s window, 20 px default, per-user override) | Written only if unchanged since read (`lastUpdateTime` precondition), so concurrent batches of one user can never exceed the limit and never wait on a lock (#180); partial acceptance keeps the first pixels of a stroke | `src/draw/rules.js` |
 | **Admin = configured role/user ids**, fail closed | The Discord permission bitfield is the guild's, not ours; an empty list means nobody is admin | `src/commands/authorize.js` |
 | **Snapshots through the bucket** (create-only object, notification, signed URL) | The PNG can take seconds; the worker never holds the Discord answer. Create-only (`ifGenerationMatch: 0`) makes a redelivery a no-op, and the bucket stays private: the user gets a V4 URL valid `snapshot_url_ttl_seconds` | below |
 | **Structured logs + correlation id + traces** | One id from the gateway to the last worker, in logs and spans: a request is followed end to end | `observability.md` |
@@ -76,7 +76,7 @@ absorbs the burst (visible on the dashboard, `docs/observability.md`).
 | `otel.js` | `startOtel()`: OpenTelemetry SDK, Cloud Trace exporter, W3C + `X-Cloud-Trace-Context` propagation, sampling (`TRACE_SAMPLE_RATIO`). Started by `src/index.js` on Cloud Run only (`OTEL_SDK_DISABLED=true` turns it off). |
 | `correlation.js` | `correlationFromHeaders` (`X-Correlation-Id` if safe, a new UUID otherwise), `correlationFromAttributes` (`correlation_id` of a message), `traceFromHeaders` (`traceparent` or `X-Cloud-Trace-Context`). |
 | `context.js` | `httpContext(req)` for proxies and `messageContext(attributes)` for workers: correlation id, trace and a logger bound to both. |
-| `events.js` | Schemas of `discord.command`, `pixel.draw`, `pixel.processed`, `snapshot.requested`, with `validateEvent` / `assertEvent`. Grid `0..99999`, colour `0..0xFFFFFF`, 1 to 256 pixels per batch (also the cap of `pixel.processed`). `/admin clear` is `pixel.processed` with `cleared: true` and no pixels, never per-pixel deltas. Unknown fields, prototype keys included, are refused. |
+| `events.js` | Schemas of `discord.command`, `pixel.draw`, `pixel.processed`, `snapshot.requested`, with `validateEvent` / `assertEvent`. Grid `0..99999`, colour `0..0xFFFFFF`, 1 to 490 pixels per batch (also the cap of `pixel.processed`; one Firestore batched write of at most 500, #180). `/admin clear` is `pixel.processed` with `cleared: true` and no pixels, never per-pixel deltas. Unknown fields, prototype keys included, are refused. |
 | `publisher.js` | `createPublisher({ source })`: validates the event, publishes it as JSON on the topic named after its type, with the `correlation_id`, `event_type` and `source` attributes. |
 | `pubsubPush.js` | `decodePushMessage(body, { expect })`: decodes and validates a Pub/Sub push request on the worker side; `expect` refuses any event type the worker does not handle. |
 | `secrets.js` | `createSecretReader()`: Secret Manager access, cached in memory per instance (one call per secret, failures not cached, including a failed client import). |
@@ -122,27 +122,40 @@ export async function drawProxy(req, res) {
 
 ## Draw worker (`src/draw`, #65)
 
-Consumes `pixel.draw` (web brush batches and `/draw`) through `pixel.draw.sub`. One Firestore transaction per
-batch (`store.js`):
+Consumes `pixel.draw` (web brush batches and `/draw`, up to 490 pixels) through `pixel.draw.sub`. Two batched
+writes per batch, no transaction (`store.js`, #180):
 
-1. reads `processedBatches/{uid}_{batchId}`, `session/state` and `users/{uid}`; a batch whose marker exists is not
-   applied again (its stored outcome is replayed: `pixel.processed` again, same Discord answer);
+1. reads `processedBatches/{uid}_{batchId}`, `session/state` and `users/{uid}` **without a lock**; a batch whose
+   marker exists is not decided again (its stored outcome is replayed: `pixel.processed` again, same Discord
+   answer, and its pixels are written if the marker is still `reserved`);
 2. `rules.js` decides: everything rejected (`paused`) while paused; otherwise a **fixed window** of 60 s,
    `limit = users/{uid}.override ?? DEFAULT_RATE_LIMIT` (20), and a batch over the quota is **partially accepted**
    (the first pixels, duplicates within a batch counted once, last colour wins);
-3. writes each accepted pixel whole, `{x, y, tile, c, a, an, t: serverTimestamp}` (last write wins by server
-   time, never a mix of two draws), the quota `{limit, used, windowStart}`, the rejected pixels in
-   `userEvents/{uid}_{batchId}` (`reason`, `pixels`, TTL 1 h) and the marker (TTL 8 days).
+3. **reserves** in one small batched write: the quota `{limit, used, windowStart}` with the precondition
+   `lastUpdateTime` = the time it was read (`create` for a user without quota yet), the rejected pixels in
+   `userEvents/{uid}_{batchId}` (`reason`, `pixels`, TTL 1 h) and the marker (outcome, `state: reserved`, TTL
+   8 days). If another batch of the user wrote the quota meanwhile, the write fails as a whole and steps 1 to 3
+   run again at once, after a short random wait (up to `MAX_WRITE_ATTEMPTS`, then Pub/Sub retries);
+4. **applies** in a second, unconditional batched write: each accepted pixel whole,
+   `{x, y, tile, c, a, an, t: serverTimestamp}` (last write wins by server time, never a mix of two draws), and the
+   marker moved to `state: applied`.
 
 Then it publishes `pixel.processed` (accepted pixels, rejected with their reason) and edits the `/draw` answer.
 A batch that fails validation but names its author (`batchId`, `user.id`) is recorded as `invalid` in
 `userEvents` and acked; an anonymous broken message answers `400` and ends in `pixel.draw.dlq`. Concurrent
-batches of one user cannot exceed the limit: the transaction locks `users/{uid}` (`PESSIMISTIC` database).
+batches of one user cannot exceed the limit: a batch reserves only if the quota it read is still the current one
+(**optimistic concurrency**). The previous transaction locked `users/{uid}`: the batches of one stroke waited on each
+other's lock until Firestore aborted them (`ABORTED: cross-transaction contention`), each abort costing a Pub/Sub retry
+of 10 s or more, and some batches ended in the DLQ. Now a lost race costs a re-read of three documents. Trade-off: if
+the function dies between steps 3 and 4, the redelivery writes the pixels later, with a later server timestamp, so they
+may cover a newer pixel of someone else on the same spot (rare, and the quota is still counted once).
 
 Tests: `test/draw` (rate limit window, override, partial batch, pause, replies, statuses) and
 `test/emulator/drawStore.test.js` (21 pixels in a minute: 20 accepted + 1 `userEvents`; redelivery, concurrent
-redeliveries and concurrent batches without double counting; two concurrent writers of one pixel; pause;
-override; invalid batch).
+redeliveries and concurrent batches without double counting; 20 parallel batches of one user all applied with
+an exact quota; a tight limit under parallel batches; a quota changed between read and write; giving up after
+`MAX_WRITE_ATTEMPTS`; a crash between reservation and pixels finished by the redelivery; two concurrent writers of one
+pixel; pause; override; invalid batch). `test/draw/store.test.js` covers the retry loop.
 
 ## Web API (`src/pixels`, #66)
 
@@ -219,7 +232,7 @@ browser --HTTPS--> LB + Cloud CDN --/tiles/{tx}/{ty}.png--> backend bucket --> b
   Rounding down only ever repeats a pixel on the front, rounding up would lose some.
 - **Delivery** (no function, `infra/serverless/tiles.tf`): the front's load balancer reads the private bucket through a backend bucket
   with Cloud CDN, like the app files. Objects are named `tiles/{tx}/{ty}.png`, the request path; the renderer sets
-  `Cache-Control: public, max-age=60` (`TILE_MAX_AGE_SECONDS`) on each one, and the CDN follows it. A tile never painted or erased
+  `Cache-Control: public, max-age=10` (`TILE_MAX_AGE_SECONDS`) on each one, and the CDN follows it. A tile never painted or erased
   has no object: `404`, an empty tile for the front. The front reads the version inside the PNG and ignores a raster not newer
   than the last clear (a CDN copy can outlive the clear by its max-age).
 - **Clear during a render** (`renderer.js`): the session is read again after the pixels; if `clearedAt` moved in between, the render

@@ -21,7 +21,7 @@ test("write then read gives the raster, its version and its generation", async (
 
   const object = storage.objects.get("tiles/2/3.png");
   assert.equal(object.meta.contentType, "image/png");
-  assert.equal(object.meta.cacheControl, "public, max-age=60", "followed by the CDN in front of the bucket");
+  assert.equal(object.meta.cacheControl, "public, max-age=10", "followed by the CDN in front of the bucket");
   assert.equal(object.meta.metadata["tile-version"], "1234", "also listable as object metadata");
   assert.equal(rasterVersion(object.data), 1234, "and inside the PNG, atomically with the bytes");
 

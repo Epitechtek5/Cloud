@@ -4,7 +4,9 @@
 // and the error messages stay readable in the logs.
 
 export const GRID_SIZE = 100_000;
-export const MAX_PIXELS_PER_BATCH = 256;
+// The draw worker writes a batch in one Firestore batched write, at most 500 writes: the pixels, plus the user's
+// quota, the idempotency marker and the rejection (userEvents). 490 leaves room for them (#180).
+export const MAX_PIXELS_PER_BATCH = 490;
 export const MAX_COLOR = 0xffffff;
 
 export const EVENT_TYPES = Object.freeze(["discord.command", "pixel.draw", "pixel.processed", "snapshot.requested"]);

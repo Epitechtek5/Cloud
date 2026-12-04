@@ -173,7 +173,7 @@ Open question A ([frontend-contract.md](../../docs/frontend-contract.md) §6), d
   JWT that the front does not send for tiles, and its URL is another origin (CORS).
 - **Why not a tile-reader function behind the CDN** (the first version of #68). A serverless NEG does not sign its requests, so
   the function needed `allUsers` as invoker with the ingress as the only lock, and `datastore.viewer` to check the clear.
-- **Cache.** `USE_ORIGIN_HEADERS`: 60 s for a raster (`TILE_MAX_AGE_SECONDS` of the renderer). A regenerated raster shows within
+- **Cache.** `USE_ORIGIN_HEADERS`: 10 s for a raster (`TILE_MAX_AGE_SECONDS` of the renderer). A regenerated raster shows within
   a minute; the front's deltas cover the gap.
 - **Roles.** No project role is added: `datastore.user` (renderer) is already in `DEPLOY_GRANTABLE_ROLES`, bucket roles are on
   the bucket.

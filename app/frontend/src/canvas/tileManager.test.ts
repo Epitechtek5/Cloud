@@ -6,7 +6,7 @@ import {
   type TileRaster,
   type TileSource,
 } from '../contract';
-import { TileManager, type TileSurface } from './tileManager';
+import { TileManager, type TileManagerOptions, type TileSurface } from './tileManager';
 
 class FakeSurface implements TileSurface {
   log: string[] = [];
@@ -26,9 +26,11 @@ interface Options {
   backlog?: Record<string, PixelDelta[]>;
   /** The first `session/state` already arrived (cleared nothing). Default true; false tests the startup. */
   sessionKnown?: boolean;
+  /** Settle, grace and cap of the manager (all 0 by default: every range applied and evicted at once). */
+  tm?: TileManagerOptions;
 }
 
-function setup({ backlog = {}, sessionKnown = true }: Options = {}) {
+function setup({ backlog = {}, sessionKnown = true, tm }: Options = {}) {
   const listeners = new Map<string, (d: PixelDelta[]) => void>();
   const since = new Map<string, number>();
   const unsub = vi.fn();
@@ -67,6 +69,8 @@ function setup({ backlog = {}, sessionKnown = true }: Options = {}) {
       return s;
     },
     onChange,
+    undefined,
+    tm,
   );
   if (sessionKnown) mgr.setClearedAt(0);
   /** Resolves every pending raster load with this version (rgba = null for an empty tile). */
@@ -283,5 +287,77 @@ describe('TileManager', () => {
     await flush();
     listeners.get('0:0')!([delta(TILE_SIZE + 1, 0, 0xffffff)]);
     expect(surfaces.get('0:0')!.log).toEqual([]);
+  });
+
+  describe('while zooming and panning (#175)', () => {
+    const range = (tx0: number, tx1: number) => ({ tx0, ty0: 0, tx1, ty1: 0 });
+    const loadsOf = (events: string[]) => events.filter((e) => e.startsWith('load'));
+
+    it('opens the first range at once, then only the range where the viewport settles', async () => {
+      vi.useFakeTimers();
+      try {
+        const { mgr, events } = setup({ tm: { settleMs: 150 } });
+        mgr.setVisible(range(0, 0));
+        expect(loadsOf(events)).toEqual(['load 0:0']);
+        mgr.setVisible(range(0, 3)); // steps of a zoom gesture
+        mgr.setVisible(range(0, 6));
+        await vi.advanceTimersByTimeAsync(149);
+        expect(loadsOf(events)).toHaveLength(1);
+        mgr.setVisible(range(5, 6)); // where it ends
+        await vi.advanceTimersByTimeAsync(150);
+        expect(loadsOf(events)).toEqual(['load 0:0', 'load 5:0', 'load 6:0']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps a tile that leaves the range alive during the grace, then evicts it', async () => {
+      vi.useFakeTimers();
+      try {
+        const { mgr, events, unsub, load } = setup({ tm: { graceMs: 15_000, maxParked: 64 } });
+        mgr.setVisible(range(0, 1));
+        load(1);
+        await vi.advanceTimersByTimeAsync(0);
+        mgr.setVisible(range(1, 1)); // 0:0 leaves
+        expect(unsub).not.toHaveBeenCalled();
+        mgr.setVisible(range(0, 1)); // and comes back: nothing reloaded
+        expect(loadsOf(events)).toHaveLength(2);
+        mgr.setVisible(range(1, 1));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(unsub).toHaveBeenCalledTimes(1);
+        expect(mgr.size).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('evicts the oldest parked tiles past the cap', async () => {
+      const { mgr, unsub, listeners, load } = setup({ tm: { graceMs: 15_000, maxParked: 1 } });
+      mgr.setVisible(range(0, 2));
+      load(1);
+      await flush();
+      mgr.setVisible(range(2, 2)); // 0:0 and 1:0 leave together, only one may stay parked
+      expect(unsub).toHaveBeenCalledTimes(1);
+      // The centre tile (1:0) opens first, so it is the oldest of the two and the one evicted.
+      expect(listeners.has('1:0')).toBe(false);
+      expect(listeners.has('0:0')).toBe(true);
+    });
+
+    it('opens the tiles nearest the centre of the range first', () => {
+      const { mgr, events } = setup();
+      mgr.setVisible(range(0, 4));
+      expect(events.filter((e) => e.startsWith('load')).slice(0, 3)).toEqual(['load 2:0', 'load 1:0', 'load 3:0']);
+    });
+
+    it('a clear evicts the parked tiles instead of reloading them', async () => {
+      const { mgr, events, load } = setup({ tm: { graceMs: 15_000, maxParked: 64 } });
+      mgr.setVisible(range(0, 1));
+      load(1);
+      await flush();
+      mgr.setVisible(range(1, 1)); // 0:0 parked
+      mgr.setClearedAt(10);
+      expect(loadsOf(events)).toEqual(['load 0:0', 'load 1:0', 'load 1:0']); // only the visible tile reloads
+      expect(mgr.size).toBe(1);
+    });
   });
 });

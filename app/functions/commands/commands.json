@@ -50,7 +50,7 @@
         "description": "Set the pixels per minute of a user",
         "options": [
           { "name": "user", "type": 6, "description": "User to limit", "required": true },
-          { "name": "limit", "type": 4, "description": "Pixels per minute", "required": true, "min_value": 0, "max_value": 1000 }
+          { "name": "limit", "type": 4, "description": "Pixels per minute, 0 to 100000", "required": true, "min_value": 0, "max_value": 100000 }
         ]
       }
     ]

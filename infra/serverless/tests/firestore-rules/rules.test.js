@@ -99,7 +99,18 @@ describe('pixels', () => {
       where('tile', '==', '0_0'),
       where('t', '>', new Date(0)),
       orderBy('t'),
-      limit(65536),
+      limit(10000),
+    );
+    await assertSucceeds(getDocs(q));
+  });
+
+  test('next page of a full tile query (t >= newest received) is allowed', async () => {
+    const q = query(
+      collection(browser(BOB), 'pixels'),
+      where('tile', '==', '0_0'),
+      where('t', '>=', new Date(0)),
+      orderBy('t'),
+      limit(10000),
     );
     await assertSucceeds(getDocs(q));
   });
@@ -109,8 +120,8 @@ describe('pixels', () => {
     await assertFails(getDocs(q));
   });
 
-  test('query above the tile size is denied', async () => {
-    await assertFails(getDocs(query(collection(browser(BOB), 'pixels'), limit(65537))));
+  test('query above the largest limit Firestore accepts is denied', async () => {
+    await assertFails(getDocs(query(collection(browser(BOB), 'pixels'), limit(10001))));
   });
 
   test('anonymous caller reads nothing', async () => {

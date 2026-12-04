@@ -33,7 +33,7 @@ Toutes les routes : `Authorization: Bearer <jwt>` (émis par `POST /auth/discord
 { "batchId": "uuid", "pixels": [{ "x": 10, "y": 20, "color": 16711680 }] }
 ```
 
-- Le proxy valide : JWT, `0 <= x,y < 100000`, `0 <= color <= 0xFFFFFF`, 1 à **256** pixels, `batchId` présent.
+- Le proxy valide : JWT, `0 <= x,y < 100000`, `0 <= color <= 0xFFFFFF`, 1 à **490** pixels, `batchId` présent.
 - Il publie **un événement** `pixel.draw` (utilisateur = `sub` du JWT, `batchId`, `correlationId`) et répond `202 { "batchId" }`
   sans attendre. Aucun travail lourd, aucune écriture de grille.
 - `400 { "error": "invalid_request", "details": ["pixels[3].x must be between 0 and 99999", ...] }` si invalide (chemins seulement,
@@ -63,7 +63,7 @@ Pour ne pas relire des milliers de documents, chaque tuile a un **raster** rég�
 - `GET /tiles/{tx}/{ty}.png` : PNG 256x256, **alpha 0** pour les pixels jamais peints. `404` si la tuile est vide.
 - **Version** = `t` du pixel le plus récent inclus dans le raster (epoch ms), lue **dans le PNG** : chunk `tEXt` de clé
   `Tile-Version` (`0` sur un 404). Aucun en-tête n'est nécessaire, donc aucune fonction devant le bucket.
-- `Cache-Control: public, max-age=60`, posé sur chaque objet par le renderer : la fraîcheur vient des deltas (section 3), pas du cache.
+- `Cache-Control: public, max-age=10`, posé sur chaque objet par le renderer : la fraîcheur vient des deltas (section 3), pas du cache.
 - Le bucket qui contient les rasters reste **privé** (exigence du sujet) : le load balancer du front le lit par un **backend bucket**,
   comme les fichiers de l'app (même origine, donc pas de CORS ; question A, tranchée en section 6).
 - Côté front (`src/backend/gcp/tiles.ts`) : l'URL de base vient de `tilesBase` dans `/config.json` (optionnel, `/tiles` par défaut,
@@ -104,10 +104,12 @@ complet (découpage, deltas, rasters, cache) est dans [data-model.md](data-model
 Pour chaque tuile visible, le front :
 
 1. télécharge le raster et lit sa version `v` (chunk `Tile-Version` du PNG) ;
-2. ouvre `pixels.where("tile","==","tx_ty").where("t",">", v).orderBy("t").limit(65536)`.
+2. ouvre `pixels.where("tile","==","tx_ty").where("t",">", v).orderBy("t").limit(10000)`.
 
-La **limite est obligatoire** : les règles refusent toute requête sur `pixels` sans `limit` ou avec plus de 65 536 (la taille
-d'une tuile, donc jamais atteinte par une requête de tuile). Elle plafonne ce qu'une requête abusive peut lire et facturer.
+La **limite est obligatoire** : les règles refusent toute requête sur `pixels` sans `limit` ou avec plus de 10 000, la plus
+grande limite que Firestore accepte sur ces requêtes (l'émulateur ne la vérifie pas). Elle plafonne ce qu'une requête abusive
+peut lire et facturer. Une tuile pouvant contenir 65 536 pixels, un résultat plein est paginé : le front réécoute avec
+`t >= ` le `t` le plus récent reçu (un pixel de la même milliseconde arrive deux fois, sans effet).
 
 Le premier snapshot contient seulement ce qui est plus récent que le raster, puis chaque changement arrive en delta : **pas de
 polling, aucun pixel perdu entre le raster et l'abonnement**. L'effacement (`/admin clear`) vide toute la grille : ce n'est **pas** un delta par pixel
@@ -139,7 +141,7 @@ Voir aussi [data-model.md](data-model.md) §3, « Effacement de la grille ».
 
 ### Côté workers uniquement : `processedBatches/{uid}_{batchId}`
 
-`{ expireAt }`, créé dans la transaction qui applique un lot ; s'il existe déjà, le lot est ignoré (idempotence, Pub/Sub livre au
+`{ expireAt }`, créé avec la réservation du quota d'un lot (`state: reserved`, puis `applied` avec les pixels) ; s'il existe déjà, le lot n'est pas recompté (idempotence, Pub/Sub livre au
 moins une fois). TTL sur `expireAt`, au-delà de la rétention Pub/Sub (7 jours). Invisible pour le navigateur.
 
 ### Règles de sécurité
@@ -149,7 +151,7 @@ Déployées par Terraform depuis [`infra/serverless/firestore.rules`](../infra/s
 
 - toute écriture est refusée, partout ;
 - « connecté » = custom token de `POST /auth/discord` (`sign_in_provider == "custom"`) ; les autres méthodes Firebase sont refusées ;
-- `pixels` : `get` si connecté, `list` si connecté **et** `limit <= 65536` ;
+- `pixels` : `get` si connecté, `list` si connecté **et** `limit <= 10000` ;
 - `session/state` : lecture si connecté (seul ce document) ;
 - `users/{uid}` et `userEvents` : uniquement ses propres documents (la requête doit filtrer sur `uid == moi`) ;
 - tout le reste (`processedBatches`, ...) : refusé.
@@ -162,7 +164,7 @@ temps réel au pixel près (agrégat) ; à valider que c'est acceptable pour le 
 
 ## 5. Budget et limites à connaître
 
-- Au zoom minimum le front ouvre ~100-150 tuiles : autant de listeners et de requêtes de rasters (mis en cache 60 s).
+- Au zoom minimum le front ouvre ~100-150 tuiles : autant de listeners et de requêtes de rasters (mis en cache 10 s ; les tuiles vides (404) sont mémorisées 30 s côté front).
 - Chaque delta coûte une lecture par listener concerné. Une charge de test (brush) multiplie les écritures Firestore : surveiller
   le quota et le budget.
 - Le worker doit écrire `t` côté serveur (`serverTimestamp`) pour un ordre cohérent entre instances.

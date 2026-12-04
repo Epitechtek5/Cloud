@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleCommand, REPLIES } from "../../src/commands/commands.js";
+import { readFileSync } from "node:fs";
+import { handleCommand, MAX_RATE_LIMIT, REPLIES } from "../../src/commands/commands.js";
 import { isAdmin, requiresAdmin } from "../../src/commands/authorize.js";
 import { snowflakeTime } from "../../src/lib/snowflake.js";
 import { decodePng } from "../lib/pngDecode.js";
@@ -75,10 +76,21 @@ test("/admin ratelimit writes the user override", async () => {
   assert.equal(d.store.state.users["123456789012345678"], 5);
   assert.match(out.reply.content, /<@123456789012345678> can now draw 5 pixel/);
 
-  for (const options of [{ user: "bob", limit: 5 }, { user: "123456789012345678", limit: 1001 }, { user: "123456789012345678" }]) {
+  for (const options of [{ user: "bob", limit: 5 }, { user: "123456789012345678", limit: 100_001 }, { user: "123456789012345678" }]) {
     const bad = await handleCommand(command("admin", { subcommand: "ratelimit", roles: [ADMIN_ROLE], options }), deps());
     assert.match(bad.reply.content, /Usage/);
   }
+});
+
+test("/admin ratelimit accepts up to MAX_RATE_LIMIT, the same bound as the command definition", async () => {
+  const ok = await handleCommand(
+    command("admin", { subcommand: "ratelimit", roles: [ADMIN_ROLE], options: { user: "123456789012345678", limit: MAX_RATE_LIMIT } }),
+    deps(),
+  );
+  assert.match(ok.reply.content, /can now draw 100000 pixel/);
+  const defs = JSON.parse(readFileSync(new URL("../../commands/commands.json", import.meta.url), "utf8"));
+  const ratelimit = defs.find((c) => c.name === "admin").options.find((o) => o.name === "ratelimit");
+  assert.equal(ratelimit.options.find((o) => o.name === "limit").max_value, MAX_RATE_LIMIT);
 });
 
 test("/admin with an unknown subcommand, and an unknown command", async () => {

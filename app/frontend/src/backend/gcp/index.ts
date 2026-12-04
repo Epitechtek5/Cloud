@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInWithCustomToken } from 'firebase/auth';
+import { browserSessionPersistence, initializeAuth, signInWithCustomToken, signOut } from 'firebase/auth';
 import { initializeFirestore } from 'firebase/firestore';
 import type { AuthProvider } from '../../auth/types';
 import type { Backend } from '../../contract';
@@ -22,7 +22,10 @@ export async function createGcpBackend(auth: AuthProvider, rc: RuntimeConfig): P
   }
 
   const app = initializeApp(rc.firebase);
-  await signInWithCustomToken(getAuth(app), session.firebaseToken);
+  // Same lifetime as our own session (#173): this tab only. getAuth() would keep the Firebase user, and its
+  // refresh token, in IndexedDB after the tab is closed and after a logout.
+  const fbAuth = initializeAuth(app, { persistence: browserSessionPersistence });
+  await signInWithCustomToken(fbAuth, session.firebaseToken);
   // Auto-detect: inside the Discord proxy (Activity) the streaming channel may be cut, long polling then takes over.
   const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 
@@ -30,5 +33,6 @@ export async function createGcpBackend(auth: AuthProvider, rc: RuntimeConfig): P
     tiles: createTileSource({ base: rc.tilesBase, fetch: lateFetch }),
     realtime: createRealtimeChannel({ store: createFirestoreStore(db), uid: session.user.id }),
     api: createGatewayApi({ apiBase: rc.apiBase, token: () => auth.token(), fetch: lateFetch }),
+    signOut: () => signOut(fbAuth),
   };
 }
