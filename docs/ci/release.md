@@ -39,9 +39,17 @@ repository, never cloud access. Cloud access stays keyless (OIDC).
 
 ## Tag ruleset
 
-Create a ruleset on `refs/tags/v*` with the rules **Restrict updates**, **Restrict deletions** and
-**Restrict creations**, with the release app as the only bypass actor. Updates and deletions are then impossible
-for everyone, and only the app can create a tag.
+The `release-tags` ruleset on `refs/tags/v*` has the rules **Restrict creations**, **Restrict updates** and
+**Restrict deletions**. Its bypass actors (mode *always*) are:
+
+- the release GitHub App (`epitechtek5-cloud-release`), which creates the tags;
+- the repository role **Admin**, which the three team members hold;
+- the account `Zeishy` by name, redundant with the Admin role.
+
+Anyone else can neither create, move nor delete a `v*` tag. A bypass actor can do all three: the admins could
+push or move a tag by hand, which would deploy prd. In practice every release (`v1.0.1`, `v1.1.0`, `v1.2.0`) was
+created by the app, and a tag deploy still waits for a reviewer of the `prd` Environment. To restrict tags to the
+app alone, as first designed, remove the Admin role and the named account from the bypass list.
 
 ## Dry run
 
@@ -61,8 +69,9 @@ justification, and this is the justification.
   need a dedicated machine user that becomes the author of the tags instead of the app.
 - Keyless signing (Sigstore `gitsign`) fits the goal, but GitHub does not show "Verified" for it.
 
-Integrity comes from the tag ruleset (only the release app can create `v*` tags, nobody can move or delete them)
-and from every release being produced by a workflow run that can be audited.
+Integrity comes from the tag ruleset (only the release app and the repository admins can create, move or delete
+`v*` tags), from the reviewer of the `prd` Environment before any tag deploys, and from every release being produced
+by a workflow run that can be audited.
 
 Revisit this if the subject or a reviewer explicitly requires "Verified" tags: use a dedicated machine user, a
 GPG key stored as a secret, and `tag.gpgSign`, and update the ruleset bypass actor accordingly.

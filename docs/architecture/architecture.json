@@ -3,526 +3,819 @@
   "groups": {
     "compute": [
       {
+        "address": "prd:google_container_cluster.runners[0]",
+        "label": "container_cluster runners"
+      },
+      {
+        "address": "prd:google_container_node_pool.runners[0]",
+        "label": "container_node_pool runners"
+      },
+      {
+        "address": "prd:google_container_node_pool.runners_trusted[0]",
+        "label": "container_node_pool runners_trusted"
+      },
+      {
+        "address": "prd:helm_release.arc_controller[0]",
+        "label": "helm_release arc_controller"
+      },
+      {
+        "address": "prd:helm_release.arc_github_secret[0]",
+        "label": "helm_release arc_github_secret"
+      },
+      {
+        "address": "prd:helm_release.arc_metrics[0]",
+        "label": "helm_release arc_metrics"
+      },
+      {
+        "address": "prd:helm_release.arc_runner_set[0]",
+        "label": "helm_release arc_runner_set"
+      },
+      {
+        "address": "prd:helm_release.arc_runner_set_trusted[0]",
+        "label": "helm_release arc_runner_set_trusted"
+      },
+      {
+        "address": "prd:helm_release.external_secrets[0]",
+        "label": "helm_release external_secrets"
+      },
+      {
+        "address": "prd:kubernetes_limit_range_v1.runners[0]",
+        "label": "limit_range runners"
+      },
+      {
+        "address": "prd:kubernetes_namespace_v1.runners[\"arc-runners\"]",
+        "label": "namespace runners arc-runners"
+      },
+      {
+        "address": "prd:kubernetes_namespace_v1.runners[\"arc-systems\"]",
+        "label": "namespace runners arc-systems"
+      },
+      {
+        "address": "prd:kubernetes_namespace_v1.runners[\"external-secrets\"]",
+        "label": "namespace runners external-secrets"
+      },
+      {
+        "address": "prd:kubernetes_service_account_v1.secrets_reader[0]",
+        "label": "service_account_v1 secrets_reader"
+      },
+      {
+        "address": "prd:module.alert_notifier.google_cloudfunctions2_function.this",
+        "label": "cloudfunction alert_notifier"
+      },
+      {
+        "address": "prd:module.auth_discord[0].google_cloudfunctions2_function.this",
+        "label": "cloudfunction auth_discord"
+      },
+      {
+        "address": "prd:module.command_worker.google_cloudfunctions2_function.this",
+        "label": "cloudfunction command_worker"
+      },
+      {
+        "address": "prd:module.discord_proxy[0].google_cloudfunctions2_function.this",
+        "label": "cloudfunction discord_proxy"
+      },
+      {
+        "address": "prd:module.draw_proxy.google_cloudfunctions2_function.this",
+        "label": "cloudfunction draw_proxy"
+      },
+      {
+        "address": "prd:module.draw_worker.google_cloudfunctions2_function.this",
+        "label": "cloudfunction draw_worker"
+      },
+      {
         "address": "prd:module.gateway_stub.google_cloudfunctions2_function.this",
-        "label": "Function gateway stub"
+        "label": "cloudfunction gateway_stub"
       },
       {
         "address": "prd:module.health.google_cloudfunctions2_function.this",
-        "label": "Function health"
+        "label": "cloudfunction health"
       },
       {
-        "address": "dev:google_container_cluster.runners[0]",
-        "label": "GKE cluster runners"
+        "address": "prd:module.pixel_reader.google_cloudfunctions2_function.this",
+        "label": "cloudfunction pixel_reader"
       },
       {
-        "address": "dev:google_container_node_pool.runners[0]",
-        "label": "GKE node pool runners"
+        "address": "prd:module.snapshot_notifier.google_cloudfunctions2_function.this",
+        "label": "cloudfunction snapshot_notifier"
       },
       {
-        "address": "dev:helm_release.arc_controller[0]",
-        "label": "Helm arc controller"
+        "address": "prd:module.snapshot_worker.google_cloudfunctions2_function.this",
+        "label": "cloudfunction snapshot_worker"
       },
       {
-        "address": "dev:helm_release.arc_runner_set[0]",
-        "label": "Helm arc runner set"
+        "address": "prd:module.tile_renderer.google_cloudfunctions2_function.this",
+        "label": "cloudfunction tile_renderer"
       },
       {
-        "address": "dev:kubernetes_limit_range_v1.runners[0]",
-        "label": "K8s limit range runners"
+        "address": "dev:module.alert_notifier.google_cloudfunctions2_function.this",
+        "label": "cloudfunction alert_notifier"
       },
       {
-        "address": "dev:kubernetes_namespace_v1.runners[\"arc-runners\"]",
-        "label": "K8s namespace arc-runners"
+        "address": "dev:module.auth_discord[0].google_cloudfunctions2_function.this",
+        "label": "cloudfunction auth_discord"
       },
       {
-        "address": "dev:kubernetes_namespace_v1.runners[\"arc-systems\"]",
-        "label": "K8s namespace arc-systems"
+        "address": "dev:module.command_worker.google_cloudfunctions2_function.this",
+        "label": "cloudfunction command_worker"
       },
       {
-        "address": "dev:kubernetes_network_policy_v1.runners_deny_ingress[0]",
-        "label": "K8s policy deny ingress"
+        "address": "dev:module.discord_proxy[0].google_cloudfunctions2_function.this",
+        "label": "cloudfunction discord_proxy"
       },
       {
-        "address": "dev:kubernetes_network_policy_v1.runners_egress[0]",
-        "label": "K8s policy egress"
+        "address": "dev:module.draw_proxy.google_cloudfunctions2_function.this",
+        "label": "cloudfunction draw_proxy"
+      },
+      {
+        "address": "dev:module.draw_worker.google_cloudfunctions2_function.this",
+        "label": "cloudfunction draw_worker"
       },
       {
         "address": "dev:module.gateway_stub.google_cloudfunctions2_function.this",
-        "label": "Function gateway stub"
+        "label": "cloudfunction gateway_stub"
       },
       {
         "address": "dev:module.health.google_cloudfunctions2_function.this",
-        "label": "Function health"
+        "label": "cloudfunction health"
+      },
+      {
+        "address": "dev:module.pixel_reader.google_cloudfunctions2_function.this",
+        "label": "cloudfunction pixel_reader"
+      },
+      {
+        "address": "dev:module.snapshot_notifier.google_cloudfunctions2_function.this",
+        "label": "cloudfunction snapshot_notifier"
+      },
+      {
+        "address": "dev:module.snapshot_worker.google_cloudfunctions2_function.this",
+        "label": "cloudfunction snapshot_worker"
+      },
+      {
+        "address": "dev:module.tile_renderer.google_cloudfunctions2_function.this",
+        "label": "cloudfunction tile_renderer"
       }
     ],
     "data": [
       {
         "address": "prd:google_artifact_registry_repository.functions",
-        "label": "Artifact registry functions"
+        "label": "artifact_registry functions"
       },
       {
         "address": "prd:google_firebaserules_release.firestore",
-        "label": "Firebase rules release"
+        "label": "firebaserules_release firestore"
       },
       {
         "address": "prd:google_firebaserules_ruleset.firestore",
-        "label": "Firebase rules ruleset"
+        "label": "firebaserules_ruleset firestore"
       },
       {
         "address": "prd:google_firestore_database.main",
-        "label": "Firestore database main"
+        "label": "firestore_database main"
       },
       {
         "address": "prd:google_firestore_field.pixels_t",
-        "label": "Firestore field pixels_t"
+        "label": "firestore_field pixels_t"
       },
       {
         "address": "prd:google_firestore_field.ttl[\"processedBatches\"]",
-        "label": "Firestore field ttl processedBatches"
+        "label": "firestore_field ttl processedBatches"
+      },
+      {
+        "address": "prd:google_firestore_field.ttl[\"processedCommands\"]",
+        "label": "firestore_field ttl processedCommands"
       },
       {
         "address": "prd:google_firestore_field.ttl[\"userEvents\"]",
-        "label": "Firestore field ttl userEvents"
+        "label": "firestore_field ttl userEvents"
       },
       {
         "address": "prd:google_firestore_index.pixels_by_tile",
-        "label": "Firestore index pixels_by_tile"
+        "label": "firestore_index pixels_by_tile"
       },
       {
         "address": "prd:google_firestore_index.user_events_by_uid",
-        "label": "Firestore index user_events_by_uid"
-      },
-      {
-        "address": "prd:google_secret_manager_secret.this[\"discord-bot-token\"]",
-        "label": "Secret discord-bot-token"
-      },
-      {
-        "address": "prd:google_secret_manager_secret.this[\"discord-oauth-client-secret\"]",
-        "label": "Secret discord-oauth-client-secret"
-      },
-      {
-        "address": "prd:google_secret_manager_secret.this[\"discord-public-key\"]",
-        "label": "Secret discord-public-key"
+        "label": "firestore_index user_events_by_uid"
       },
       {
         "address": "prd:google_storage_bucket.frontend",
-        "label": "Bucket frontend"
+        "label": "storage_bucket frontend"
       },
       {
         "address": "prd:google_storage_bucket.functions_source",
-        "label": "Bucket functions source"
+        "label": "storage_bucket functions_source"
       },
       {
         "address": "prd:google_storage_bucket.snapshots",
-        "label": "Bucket snapshots"
+        "label": "storage_bucket snapshots"
       },
       {
         "address": "prd:google_storage_bucket.tiles",
-        "label": "Bucket tiles"
+        "label": "storage_bucket tiles"
       },
       {
-        "address": "prd:google_storage_bucket_object.frontend[\"assets/index-C08dPwDo.css\"]",
-        "label": "Object index-C08dPwDo.css"
+        "address": "prd:google_storage_bucket_object.frontend[\"assets/gcp-kMV9amJD.js\"]",
+        "label": "storage_bucket_object frontend gcp js"
       },
       {
-        "address": "prd:google_storage_bucket_object.frontend[\"assets/index-CiVFvZGL.js\"]",
-        "label": "Object index-CiVFvZGL.js"
+        "address": "prd:google_storage_bucket_object.frontend[\"assets/gcp-kMV9amJD.js.map\"]",
+        "label": "storage_bucket_object frontend gcp js map"
       },
       {
-        "address": "prd:google_storage_bucket_object.frontend[\"assets/index-CiVFvZGL.js.map\"]",
-        "label": "Object index-CiVFvZGL.js.map"
+        "address": "prd:google_storage_bucket_object.frontend[\"assets/index-BVlGSCwl.js\"]",
+        "label": "storage_bucket_object frontend index js"
+      },
+      {
+        "address": "prd:google_storage_bucket_object.frontend[\"assets/index-BVlGSCwl.js.map\"]",
+        "label": "storage_bucket_object frontend index js map"
+      },
+      {
+        "address": "prd:google_storage_bucket_object.frontend[\"assets/index-DMQO3WB1.css\"]",
+        "label": "storage_bucket_object frontend index css"
       },
       {
         "address": "prd:google_storage_bucket_object.frontend[\"assets/output-DEj_51ro.js\"]",
-        "label": "Object output-DEj_51ro.js"
+        "label": "storage_bucket_object frontend output js"
       },
       {
         "address": "prd:google_storage_bucket_object.frontend[\"assets/output-DEj_51ro.js.map\"]",
-        "label": "Object output-DEj_51ro.js.map"
+        "label": "storage_bucket_object frontend output js map"
       },
       {
         "address": "prd:google_storage_bucket_object.frontend[\"index.html\"]",
-        "label": "Object index.html"
+        "label": "storage_bucket_object frontend index.html"
       },
       {
         "address": "prd:google_storage_bucket_object.frontend_config",
-        "label": "Object frontend config"
+        "label": "storage_bucket_object frontend_config"
       },
       {
         "address": "prd:google_storage_bucket_object.functions_source",
-        "label": "Object functions source"
+        "label": "storage_bucket_object functions_source"
       },
       {
-        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"discord.command\"]",
-        "label": "Pubsub sub discord.command"
-      },
-      {
-        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"pixel.draw\"]",
-        "label": "Pubsub sub pixel.draw"
-      },
-      {
-        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"pixel.processed\"]",
-        "label": "Pubsub sub pixel.processed"
-      },
-      {
-        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"snapshot.requested\"]",
-        "label": "Pubsub sub snapshot.requested"
+        "address": "prd:google_storage_notification.snapshot_ready",
+        "label": "storage_notification snapshot_ready"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_subscription.dlq[\"discord.command\"]",
-        "label": "Pubsub DLQ discord.command"
+        "label": "pubsub_subscription dlq discord.command"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_subscription.dlq[\"monitoring.alert\"]",
+        "label": "pubsub_subscription dlq monitoring.alert"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_subscription.dlq[\"pixel.draw\"]",
-        "label": "Pubsub DLQ pixel.draw"
+        "label": "pubsub_subscription dlq pixel.draw"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_subscription.dlq[\"pixel.processed\"]",
-        "label": "Pubsub DLQ pixel.processed"
+        "label": "pubsub_subscription dlq pixel.processed"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_subscription.dlq[\"snapshot.ready\"]",
+        "label": "pubsub_subscription dlq snapshot.ready"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_subscription.dlq[\"snapshot.requested\"]",
-        "label": "Pubsub DLQ snapshot.requested"
+        "label": "pubsub_subscription dlq snapshot.requested"
       },
       {
-        "address": "prd:module.pubsub.google_pubsub_topic.main[\"discord.command\"]",
-        "label": "Pubsub topic discord.command"
+        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"discord.command\"]",
+        "label": "pubsub_subscription main discord.command"
       },
       {
-        "address": "prd:module.pubsub.google_pubsub_topic.main[\"pixel.draw\"]",
-        "label": "Pubsub topic pixel.draw"
+        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"monitoring.alert\"]",
+        "label": "pubsub_subscription main monitoring.alert"
       },
       {
-        "address": "prd:module.pubsub.google_pubsub_topic.main[\"pixel.processed\"]",
-        "label": "Pubsub topic pixel.processed"
+        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"pixel.draw\"]",
+        "label": "pubsub_subscription main pixel.draw"
       },
       {
-        "address": "prd:module.pubsub.google_pubsub_topic.main[\"snapshot.requested\"]",
-        "label": "Pubsub topic snapshot.requested"
+        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"pixel.processed\"]",
+        "label": "pubsub_subscription main pixel.processed"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"snapshot.ready\"]",
+        "label": "pubsub_subscription main snapshot.ready"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_subscription.main[\"snapshot.requested\"]",
+        "label": "pubsub_subscription main snapshot.requested"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_topic.dlq[\"discord.command\"]",
-        "label": "Pubsub DLQ topic discord.command"
+        "label": "pubsub_topic dlq discord.command"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.dlq[\"monitoring.alert\"]",
+        "label": "pubsub_topic dlq monitoring.alert"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_topic.dlq[\"pixel.draw\"]",
-        "label": "Pubsub DLQ topic pixel.draw"
+        "label": "pubsub_topic dlq pixel.draw"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_topic.dlq[\"pixel.processed\"]",
-        "label": "Pubsub DLQ topic pixel.processed"
+        "label": "pubsub_topic dlq pixel.processed"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.dlq[\"snapshot.ready\"]",
+        "label": "pubsub_topic dlq snapshot.ready"
       },
       {
         "address": "prd:module.pubsub.google_pubsub_topic.dlq[\"snapshot.requested\"]",
-        "label": "Pubsub DLQ topic snapshot.requested"
+        "label": "pubsub_topic dlq snapshot.requested"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.main[\"discord.command\"]",
+        "label": "pubsub_topic main discord.command"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.main[\"monitoring.alert\"]",
+        "label": "pubsub_topic main monitoring.alert"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.main[\"pixel.draw\"]",
+        "label": "pubsub_topic main pixel.draw"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.main[\"pixel.processed\"]",
+        "label": "pubsub_topic main pixel.processed"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.main[\"snapshot.ready\"]",
+        "label": "pubsub_topic main snapshot.ready"
+      },
+      {
+        "address": "prd:module.pubsub.google_pubsub_topic.main[\"snapshot.requested\"]",
+        "label": "pubsub_topic main snapshot.requested"
       },
       {
         "address": "dev:google_artifact_registry_repository.functions",
-        "label": "Artifact registry functions"
+        "label": "artifact_registry functions"
       },
       {
         "address": "dev:google_firebaserules_release.firestore",
-        "label": "Firebase rules release"
+        "label": "firebaserules_release firestore"
       },
       {
         "address": "dev:google_firebaserules_ruleset.firestore",
-        "label": "Firebase rules ruleset"
+        "label": "firebaserules_ruleset firestore"
       },
       {
         "address": "dev:google_firestore_database.main",
-        "label": "Firestore database main"
+        "label": "firestore_database main"
       },
       {
         "address": "dev:google_firestore_field.pixels_t",
-        "label": "Firestore field pixels_t"
+        "label": "firestore_field pixels_t"
       },
       {
         "address": "dev:google_firestore_field.ttl[\"processedBatches\"]",
-        "label": "Firestore field ttl processedBatches"
+        "label": "firestore_field ttl processedBatches"
+      },
+      {
+        "address": "dev:google_firestore_field.ttl[\"processedCommands\"]",
+        "label": "firestore_field ttl processedCommands"
       },
       {
         "address": "dev:google_firestore_field.ttl[\"userEvents\"]",
-        "label": "Firestore field ttl userEvents"
+        "label": "firestore_field ttl userEvents"
       },
       {
         "address": "dev:google_firestore_index.pixels_by_tile",
-        "label": "Firestore index pixels_by_tile"
+        "label": "firestore_index pixels_by_tile"
       },
       {
         "address": "dev:google_firestore_index.user_events_by_uid",
-        "label": "Firestore index user_events_by_uid"
-      },
-      {
-        "address": "dev:google_secret_manager_secret.this[\"discord-bot-token\"]",
-        "label": "Secret discord-bot-token"
-      },
-      {
-        "address": "dev:google_secret_manager_secret.this[\"discord-oauth-client-secret\"]",
-        "label": "Secret discord-oauth-client-secret"
-      },
-      {
-        "address": "dev:google_secret_manager_secret.this[\"discord-public-key\"]",
-        "label": "Secret discord-public-key"
+        "label": "firestore_index user_events_by_uid"
       },
       {
         "address": "dev:google_storage_bucket.frontend",
-        "label": "Bucket frontend"
+        "label": "storage_bucket frontend"
       },
       {
         "address": "dev:google_storage_bucket.functions_source",
-        "label": "Bucket functions source"
+        "label": "storage_bucket functions_source"
       },
       {
         "address": "dev:google_storage_bucket.snapshots",
-        "label": "Bucket snapshots"
+        "label": "storage_bucket snapshots"
       },
       {
         "address": "dev:google_storage_bucket.tiles",
-        "label": "Bucket tiles"
+        "label": "storage_bucket tiles"
       },
       {
-        "address": "dev:google_storage_bucket_object.frontend[\"assets/index-C08dPwDo.css\"]",
-        "label": "Object index-C08dPwDo.css"
+        "address": "dev:google_storage_bucket_object.frontend[\"assets/gcp-kMV9amJD.js\"]",
+        "label": "storage_bucket_object frontend gcp js"
       },
       {
-        "address": "dev:google_storage_bucket_object.frontend[\"assets/index-CiVFvZGL.js\"]",
-        "label": "Object index-CiVFvZGL.js"
+        "address": "dev:google_storage_bucket_object.frontend[\"assets/gcp-kMV9amJD.js.map\"]",
+        "label": "storage_bucket_object frontend gcp js map"
       },
       {
-        "address": "dev:google_storage_bucket_object.frontend[\"assets/index-CiVFvZGL.js.map\"]",
-        "label": "Object index-CiVFvZGL.js.map"
+        "address": "dev:google_storage_bucket_object.frontend[\"assets/index-BVlGSCwl.js\"]",
+        "label": "storage_bucket_object frontend index js"
+      },
+      {
+        "address": "dev:google_storage_bucket_object.frontend[\"assets/index-BVlGSCwl.js.map\"]",
+        "label": "storage_bucket_object frontend index js map"
+      },
+      {
+        "address": "dev:google_storage_bucket_object.frontend[\"assets/index-DMQO3WB1.css\"]",
+        "label": "storage_bucket_object frontend index css"
       },
       {
         "address": "dev:google_storage_bucket_object.frontend[\"assets/output-DEj_51ro.js\"]",
-        "label": "Object output-DEj_51ro.js"
+        "label": "storage_bucket_object frontend output js"
       },
       {
         "address": "dev:google_storage_bucket_object.frontend[\"assets/output-DEj_51ro.js.map\"]",
-        "label": "Object output-DEj_51ro.js.map"
+        "label": "storage_bucket_object frontend output js map"
       },
       {
         "address": "dev:google_storage_bucket_object.frontend[\"index.html\"]",
-        "label": "Object index.html"
+        "label": "storage_bucket_object frontend index.html"
       },
       {
         "address": "dev:google_storage_bucket_object.frontend_config",
-        "label": "Object frontend config"
+        "label": "storage_bucket_object frontend_config"
       },
       {
         "address": "dev:google_storage_bucket_object.functions_source",
-        "label": "Object functions source"
+        "label": "storage_bucket_object functions_source"
       },
       {
-        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"discord.command\"]",
-        "label": "Pubsub sub discord.command"
-      },
-      {
-        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"pixel.draw\"]",
-        "label": "Pubsub sub pixel.draw"
-      },
-      {
-        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"pixel.processed\"]",
-        "label": "Pubsub sub pixel.processed"
-      },
-      {
-        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"snapshot.requested\"]",
-        "label": "Pubsub sub snapshot.requested"
+        "address": "dev:google_storage_notification.snapshot_ready",
+        "label": "storage_notification snapshot_ready"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_subscription.dlq[\"discord.command\"]",
-        "label": "Pubsub DLQ discord.command"
+        "label": "pubsub_subscription dlq discord.command"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_subscription.dlq[\"monitoring.alert\"]",
+        "label": "pubsub_subscription dlq monitoring.alert"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_subscription.dlq[\"pixel.draw\"]",
-        "label": "Pubsub DLQ pixel.draw"
+        "label": "pubsub_subscription dlq pixel.draw"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_subscription.dlq[\"pixel.processed\"]",
-        "label": "Pubsub DLQ pixel.processed"
+        "label": "pubsub_subscription dlq pixel.processed"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_subscription.dlq[\"snapshot.ready\"]",
+        "label": "pubsub_subscription dlq snapshot.ready"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_subscription.dlq[\"snapshot.requested\"]",
-        "label": "Pubsub DLQ snapshot.requested"
+        "label": "pubsub_subscription dlq snapshot.requested"
       },
       {
-        "address": "dev:module.pubsub.google_pubsub_topic.main[\"discord.command\"]",
-        "label": "Pubsub topic discord.command"
+        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"discord.command\"]",
+        "label": "pubsub_subscription main discord.command"
       },
       {
-        "address": "dev:module.pubsub.google_pubsub_topic.main[\"pixel.draw\"]",
-        "label": "Pubsub topic pixel.draw"
+        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"monitoring.alert\"]",
+        "label": "pubsub_subscription main monitoring.alert"
       },
       {
-        "address": "dev:module.pubsub.google_pubsub_topic.main[\"pixel.processed\"]",
-        "label": "Pubsub topic pixel.processed"
+        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"pixel.draw\"]",
+        "label": "pubsub_subscription main pixel.draw"
       },
       {
-        "address": "dev:module.pubsub.google_pubsub_topic.main[\"snapshot.requested\"]",
-        "label": "Pubsub topic snapshot.requested"
+        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"pixel.processed\"]",
+        "label": "pubsub_subscription main pixel.processed"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"snapshot.ready\"]",
+        "label": "pubsub_subscription main snapshot.ready"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_subscription.main[\"snapshot.requested\"]",
+        "label": "pubsub_subscription main snapshot.requested"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_topic.dlq[\"discord.command\"]",
-        "label": "Pubsub DLQ topic discord.command"
+        "label": "pubsub_topic dlq discord.command"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.dlq[\"monitoring.alert\"]",
+        "label": "pubsub_topic dlq monitoring.alert"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_topic.dlq[\"pixel.draw\"]",
-        "label": "Pubsub DLQ topic pixel.draw"
+        "label": "pubsub_topic dlq pixel.draw"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_topic.dlq[\"pixel.processed\"]",
-        "label": "Pubsub DLQ topic pixel.processed"
+        "label": "pubsub_topic dlq pixel.processed"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.dlq[\"snapshot.ready\"]",
+        "label": "pubsub_topic dlq snapshot.ready"
       },
       {
         "address": "dev:module.pubsub.google_pubsub_topic.dlq[\"snapshot.requested\"]",
-        "label": "Pubsub DLQ topic snapshot.requested"
+        "label": "pubsub_topic dlq snapshot.requested"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.main[\"discord.command\"]",
+        "label": "pubsub_topic main discord.command"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.main[\"monitoring.alert\"]",
+        "label": "pubsub_topic main monitoring.alert"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.main[\"pixel.draw\"]",
+        "label": "pubsub_topic main pixel.draw"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.main[\"pixel.processed\"]",
+        "label": "pubsub_topic main pixel.processed"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.main[\"snapshot.ready\"]",
+        "label": "pubsub_topic main snapshot.ready"
+      },
+      {
+        "address": "dev:module.pubsub.google_pubsub_topic.main[\"snapshot.requested\"]",
+        "label": "pubsub_topic main snapshot.requested"
       }
     ],
     "network": [
       {
         "address": "prd:google_api_gateway_api.this",
-        "label": "API gateway api"
+        "label": "api_gateway_api this"
       },
       {
         "address": "prd:google_api_gateway_api_config.this",
-        "label": "API gateway config"
+        "label": "api_gateway_api_config this"
       },
       {
         "address": "prd:google_api_gateway_gateway.this",
-        "label": "API gateway gateway"
+        "label": "api_gateway_gateway this"
       },
       {
         "address": "prd:google_compute_backend_bucket.frontend",
-        "label": "Backend bucket frontend"
+        "label": "compute_backend_bucket frontend"
+      },
+      {
+        "address": "prd:google_compute_backend_bucket.tiles",
+        "label": "compute_backend_bucket tiles"
       },
       {
         "address": "prd:google_compute_firewall.deny_all_ingress",
-        "label": "Firewall deny all ingress"
-      },
-      {
-        "address": "prd:google_compute_global_address.frontend",
-        "label": "Global address frontend"
+        "label": "compute_firewall deny_all_ingress"
       },
       {
         "address": "prd:google_compute_global_forwarding_rule.frontend_http",
-        "label": "Forwarding rule frontend http"
+        "label": "forwarding_rule frontend_http"
       },
       {
         "address": "prd:google_compute_global_forwarding_rule.frontend_https",
-        "label": "Forwarding rule frontend https"
+        "label": "forwarding_rule frontend_https"
       },
       {
         "address": "prd:google_compute_managed_ssl_certificate.frontend",
-        "label": "SSL cert frontend"
+        "label": "managed_ssl_certificate frontend"
       },
       {
         "address": "prd:google_compute_network.main",
-        "label": "Network main"
+        "label": "compute_network main"
+      },
+      {
+        "address": "prd:google_compute_router.runners[0]",
+        "label": "compute_router runners"
+      },
+      {
+        "address": "prd:google_compute_router_nat.runners[0]",
+        "label": "compute_router_nat runners"
       },
       {
         "address": "prd:google_compute_ssl_policy.frontend",
-        "label": "SSL policy frontend"
+        "label": "compute_ssl_policy frontend"
       },
       {
         "address": "prd:google_compute_subnetwork.main",
-        "label": "Subnetwork main"
+        "label": "compute_subnetwork main"
       },
       {
         "address": "prd:google_compute_subnetwork.runners",
-        "label": "Subnetwork runners"
+        "label": "compute_subnetwork runners"
       },
       {
         "address": "prd:google_compute_target_http_proxy.frontend_redirect",
-        "label": "HTTP proxy frontend redirect"
+        "label": "target_http_proxy frontend_redirect"
       },
       {
         "address": "prd:google_compute_target_https_proxy.frontend",
-        "label": "HTTPS proxy frontend"
+        "label": "target_https_proxy frontend"
       },
       {
         "address": "prd:google_compute_url_map.frontend",
-        "label": "URL map frontend"
+        "label": "compute_url_map frontend"
       },
       {
         "address": "prd:google_compute_url_map.frontend_redirect",
-        "label": "URL map frontend redirect"
+        "label": "compute_url_map frontend_redirect"
+      },
+      {
+        "address": "prd:kubernetes_network_policy_v1.runners_deny_ingress[0]",
+        "label": "network_policy runners_deny_ingress"
+      },
+      {
+        "address": "prd:kubernetes_network_policy_v1.runners_egress[0]",
+        "label": "network_policy runners_egress"
       },
       {
         "address": "dev:google_api_gateway_api.this",
-        "label": "API gateway api"
+        "label": "api_gateway_api this"
       },
       {
         "address": "dev:google_api_gateway_api_config.this",
-        "label": "API gateway config"
+        "label": "api_gateway_api_config this"
       },
       {
         "address": "dev:google_api_gateway_gateway.this",
-        "label": "API gateway gateway"
+        "label": "api_gateway_gateway this"
       },
       {
         "address": "dev:google_compute_backend_bucket.frontend",
-        "label": "Backend bucket frontend"
+        "label": "compute_backend_bucket frontend"
+      },
+      {
+        "address": "dev:google_compute_backend_bucket.tiles",
+        "label": "compute_backend_bucket tiles"
       },
       {
         "address": "dev:google_compute_firewall.deny_all_ingress",
-        "label": "Firewall deny all ingress"
-      },
-      {
-        "address": "dev:google_compute_global_address.frontend",
-        "label": "Global address frontend"
+        "label": "compute_firewall deny_all_ingress"
       },
       {
         "address": "dev:google_compute_global_forwarding_rule.frontend_http",
-        "label": "Forwarding rule frontend http"
+        "label": "forwarding_rule frontend_http"
       },
       {
         "address": "dev:google_compute_global_forwarding_rule.frontend_https",
-        "label": "Forwarding rule frontend https"
+        "label": "forwarding_rule frontend_https"
       },
       {
         "address": "dev:google_compute_managed_ssl_certificate.frontend",
-        "label": "SSL cert frontend"
+        "label": "managed_ssl_certificate frontend"
       },
       {
         "address": "dev:google_compute_network.main",
-        "label": "Network main"
-      },
-      {
-        "address": "dev:google_compute_router.runners[0]",
-        "label": "Router runners"
-      },
-      {
-        "address": "dev:google_compute_router_nat.runners[0]",
-        "label": "Router NAT runners"
+        "label": "compute_network main"
       },
       {
         "address": "dev:google_compute_ssl_policy.frontend",
-        "label": "SSL policy frontend"
+        "label": "compute_ssl_policy frontend"
       },
       {
         "address": "dev:google_compute_subnetwork.main",
-        "label": "Subnetwork main"
+        "label": "compute_subnetwork main"
       },
       {
         "address": "dev:google_compute_subnetwork.runners",
-        "label": "Subnetwork runners"
+        "label": "compute_subnetwork runners"
       },
       {
         "address": "dev:google_compute_target_http_proxy.frontend_redirect",
-        "label": "HTTP proxy frontend redirect"
+        "label": "target_http_proxy frontend_redirect"
       },
       {
         "address": "dev:google_compute_target_https_proxy.frontend",
-        "label": "HTTPS proxy frontend"
+        "label": "target_https_proxy frontend"
       },
       {
         "address": "dev:google_compute_url_map.frontend",
-        "label": "URL map frontend"
+        "label": "compute_url_map frontend"
       },
       {
         "address": "dev:google_compute_url_map.frontend_redirect",
-        "label": "URL map frontend redirect"
+        "label": "compute_url_map frontend_redirect"
       }
     ],
-    "observability": []
+    "observability": [
+      {
+        "address": "prd:google_logging_metric.admin_refusals",
+        "label": "logging_metric admin_refusals"
+      },
+      {
+        "address": "prd:google_logging_metric.autoscaler_scale_downs[0]",
+        "label": "logging_metric autoscaler_scale_downs"
+      },
+      {
+        "address": "prd:google_logging_metric.autoscaler_scale_ups[0]",
+        "label": "logging_metric autoscaler_scale_ups"
+      },
+      {
+        "address": "prd:google_logging_metric.draw_batches",
+        "label": "logging_metric draw_batches"
+      },
+      {
+        "address": "prd:google_logging_metric.draw_rejected_batches",
+        "label": "logging_metric draw_rejected_batches"
+      },
+      {
+        "address": "prd:google_logging_metric.function_errors",
+        "label": "logging_metric function_errors"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.dlq",
+        "label": "alert_policy dlq"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.function_errors",
+        "label": "alert_policy function_errors"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.function_saturation",
+        "label": "alert_policy function_saturation"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.proxy_latency",
+        "label": "alert_policy proxy_latency"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.queue_backlog",
+        "label": "alert_policy queue_backlog"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.runner_capacity[\"huiledecloud-prd-runners\"]",
+        "label": "alert_policy runner_capacity"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.runner_jobs_pending[\"huiledecloud-prd-runners\"]",
+        "label": "alert_policy runner_jobs_pending"
+      },
+      {
+        "address": "prd:google_monitoring_alert_policy.runner_nodes[\"huiledecloud-prd-runners\"]",
+        "label": "alert_policy runner_nodes"
+      },
+      {
+        "address": "prd:google_monitoring_notification_channel.discord",
+        "label": "notification_channel discord"
+      },
+      {
+        "address": "prd:module.app_dashboard.google_monitoring_dashboard.this",
+        "label": "monitoring_dashboard app_dashboard"
+      },
+      {
+        "address": "prd:module.cluster_dashboard[0].google_monitoring_dashboard.this",
+        "label": "monitoring_dashboard cluster_dashboard"
+      },
+      {
+        "address": "dev:google_logging_metric.admin_refusals",
+        "label": "logging_metric admin_refusals"
+      },
+      {
+        "address": "dev:google_logging_metric.draw_batches",
+        "label": "logging_metric draw_batches"
+      },
+      {
+        "address": "dev:google_logging_metric.draw_rejected_batches",
+        "label": "logging_metric draw_rejected_batches"
+      },
+      {
+        "address": "dev:google_logging_metric.function_errors",
+        "label": "logging_metric function_errors"
+      },
+      {
+        "address": "dev:google_monitoring_alert_policy.dlq",
+        "label": "alert_policy dlq"
+      },
+      {
+        "address": "dev:google_monitoring_alert_policy.function_errors",
+        "label": "alert_policy function_errors"
+      },
+      {
+        "address": "dev:google_monitoring_alert_policy.function_saturation",
+        "label": "alert_policy function_saturation"
+      },
+      {
+        "address": "dev:google_monitoring_alert_policy.proxy_latency",
+        "label": "alert_policy proxy_latency"
+      },
+      {
+        "address": "dev:google_monitoring_alert_policy.queue_backlog",
+        "label": "alert_policy queue_backlog"
+      },
+      {
+        "address": "dev:google_monitoring_notification_channel.discord",
+        "label": "notification_channel discord"
+      },
+      {
+        "address": "dev:module.app_dashboard.google_monitoring_dashboard.this",
+        "label": "monitoring_dashboard app_dashboard"
+      }
+    ]
   }
 }
