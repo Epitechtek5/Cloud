@@ -1,0 +1,10 @@
+trace 275aacbd9affa75c80df8017580dc930  correlation_id=lt-fix1-20261204212257-1443
+     0.0 ms  +   26.1 ms  POST /pixels
+     0.0 ms  +   25.4 ms  pixel.draw publish
+    37.0 ms  +   11.4 ms  BatchGetDocuments
+    37.0 ms  +   33.1 ms  firestore reserve quota
+    37.0 ms  +  103.2 ms  pixel.draw process
+    49.0 ms  +   21.1 ms  Batch.Commit
+    71.0 ms  +   28.1 ms  firestore write pixels
+    71.0 ms  +   28.0 ms  Batch.Commit
+    99.0 ms  +   40.7 ms  pixel.processed publish

@@ -106,7 +106,7 @@ on dev and prd, #187): its curve starts at 1, not at 0, and the first batches of
      flat; no 5xx; no 429 (a 429 means `max_instances` is reached);
    - **Queues row**: the `pixel.draw.sub` backlog rises, then **drains** after the plateau; oldest unacked age comes
      back to ~0;
-   - **DLQ row**: stays at **0**;
+   - **DLQ row**: stays at **0**, for every dead-letter queue of the path (`pixel.draw.dlq.sub` and also `pixel.processed.dlq.sub`: the worker can be healthy while the tile renderer behind it is not);
    - **Application row, "Draw worker · batches by outcome"**: the accepted batches (empty reason) against the
      `rate_limited` ones. This is the panel that tells whether the pixels are written, not the **Firestore row**: a
      rejected batch also writes a `userEvents` document, so Firestore writes stay up even when every batch is
@@ -167,6 +167,7 @@ How to read these numbers, and what they do not show:
 | Date | Rate and duration | Identities | Rate limit of the account | Peak instances (proxy / worker) | Peak backlog | Backlog back to 0 | p95 latency | Error rate | DLQ | Capture |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-04, Raphael-Clenet, dev | k6 `RUN_ID=fin1`: 10 814 requests of 10 pixels (52 req/s on average, 60 planned at the plateau), 3 min 30 s from 13:39:14 UTC | **1** account | **100000 pixels a minute** (the maximum): no batch rejected for quota, 6 043 batches applied (60 429 pixels), `limit` 100000 on each of them in the worker logs | 10 / 20, **both at their ceiling** | 8 585 messages (13:45 UTC) | 13:57 UTC, 14 min after k6 ended (13:42:44): partly because **4 773 messages were moved to the DLQ**, not because they were processed | gateway side (k6): 430 ms. `draw-worker`: 8 to 11.5 s | 0 % at the gateway (every request `202`); **4 773 batches (44 %) dead-lettered** | **232 to 5 005: did not stay at 0** | [`app-dashboard-series.png`](load-tests/app-dashboard-series.png), [median trace](load-tests/app-trace-median.png), [slowest worker span](load-tests/app-trace-slowest.png), [k6](load-tests/k6-output.txt) |
+| 2026-12-04, Zeishy, dev, after #197 (`draw-worker` revision `00024`, built from `0b5c86e`) | k6 `RUN_ID=fix1`, same settings as `fin1`: 10 814 requests of 10 pixels (`RATE=60`, `RAMP_S=30`, `HOLD_S=150`), from 21:22:57 to 21:26:28 UTC | **1** account | **100000 pixels a minute**: 10 814 of 10 814 batches applied, no pixel rejected for quota (worker logs) | 10 / 12 | 74 messages (21:26 UTC) | about 1 min 30 s after k6 ended (21:28 UTC), nothing sent to the DLQ | gateway side (k6, as reported by Zeishy): 226 ms. `draw-worker`: 2.0 s at most on the 30 s series of the chart (Zeishy read 4.0 s on 1-minute buckets, not rechecked) | 0 % at the gateway; 20 deliveries answered `5xx` (`QuotaConflict`) and were applied at the retry | `pixel.draw.dlq.sub`: **0 to 0**. **`pixel.processed.dlq.sub`: 0 to 264**, see below | [`app-fix1-dashboard-series.png`](load-tests/app-fix1-dashboard-series.png), [downstream](load-tests/app-fix1-downstream.png), [median trace](load-tests/app-fix1-trace-median.png), [slowest span](load-tests/app-fix1-trace-slowest.png) (the k6 summary of this run is not in the repository) |
 
 How to read this run, and what it does not show:
 
@@ -184,13 +185,10 @@ How to read this run, and what it does not show:
 - **This is the worst case for that mechanism, not a typical load**: one account sending about 520 pixels a second.
   The rate limit of that account was 100000 a minute, so nothing was rejected for quota and every batch reached the
   quota document: with a lower limit, the batches that get nothing write nothing on `users/{uid}` (#169) and the
-  contention would have been lower. Several accounts would spread the conflicts over several documents. That is a
-  hypothesis: it was **not tested** (one test identity). The cause is addressed by #197 (the batches of one user
-  that wait on an instance are reserved together, in one read and one write, so only the instances race on
-  `users/{uid}`, 20 at most instead of 200 batches); what #197 changes has to be measured by a **second run**, after
-  it is deployed to dev: one account at the same rate, and 2 or 3 accounts. It is not done yet, so the table has no
-  row for it.
-- The test therefore did what it is for: it found a limit. The DLQ criterion of step 3 of "Run it" ("stays at 0") is **not met**, and the
+  contention would have been lower. The cause was addressed by #197 (the batches of one user that wait on an instance
+  are reserved together, in one read and one write, so only the instances race on `users/{uid}`, 20 at most instead
+  of 200 batches), and run `fix1` below measures it.
+- The test therefore did what it is for: it found a limit. On this first run the DLQ criterion of step 3 of "Run it" ("stays at 0") is **not met**, and the
   DLQ of dev now holds 4 773 more messages than before the run (232 before): they are not redriven.
 - **Reading the traces.** Both traces are **failed deliveries**: each has exactly 25 `firestore reserve quota` spans,
   which is `MAX_WRITE_ATTEMPTS`, so both gave up on `QuotaConflict` (and went back to Pub/Sub). Even the median trace is a
@@ -211,6 +209,54 @@ How to read this run, and what it does not show:
   dashboard has `minAlignmentPeriod = "60s"`. The k6 count stays the reference for the request rate.
 - The charts are the series of the dashboard panels read from the Monitoring API, as for the foundation test; the
   console screenshots taken in parallel are not in the repository.
+
+### Second run, after #197 (`fix1`)
+
+Run by Zeishy on dev once #197 was deployed, with the settings of `fin1` (same rate, same lots of 10 pixels, one account,
+the same limit of 100000 a minute), so the two rows compare directly. The figures below come from the worker logs
+(filtered on `lt-fix1`), the Monitoring API (same series as the dashboard) and the k6 summary reported by Zeishy.
+
+| | `fin1` (before #197) | `fix1` (after #197) |
+| --- | --- | --- |
+| Requests (k6) | 10 814, all `202` | 10 814, all `202` |
+| Batches applied by the worker (log "batch applied") | 6 043 (4 773 dead-lettered) | **10 814 of 10 814**, 0 pixel rejected |
+| `pixel.draw.dlq.sub` | 232 to 5 005 | **0 to 0** |
+| Peak backlog of `pixel.draw.sub` | 8 585 | **74** |
+| Backlog back to 0 | about 14 min after k6 ended | **about 1 min 30 s after** |
+| Oldest unacked message of `pixel.draw.sub` | 257 s in the median trace | **3 s** at most |
+| Peak instances, proxy / worker | 10 / 20, both at their ceiling | 10 / **12** |
+| "aborted after waiting … for an available instance" on `draw-worker` | 391 | **0** |
+| Deliveries answered by the worker (request log of `draw-worker`, redeliveries included) | 6 133 `2xx`, 13 224 `5xx` and 22 183 `4xx`, 13:39 to 14:05 UTC | 10 841 `2xx`, **20** `5xx`, 21:22 to 21:31 UTC |
+
+- **The cause is fixed, not gone.** 20 deliveries still ended in `QuotaConflict` ("processing failed, the message will
+  be retried"): two instances wrote the same `users/{uid}` at the same moment. Pub/Sub redelivered them and they were
+  applied at the next attempt. This is what #197 changes: only the instances race on the quota document, no longer
+  every batch. The sentence of the first run "several accounts would spread the conflicts" is no longer needed: one
+  account is the hardest case for the quota document (every batch targets it), and no multi-account run is planned.
+- **The traces show the whole path.** The median trace ([`app-fix1-trace-median.txt`](load-tests/app-fix1-trace-median.txt))
+  goes from `POST /pixels` to `pixel.processed publish` in about 140 ms, with one `firestore reserve quota` span of
+  33 ms (the spans are one per batch since #197, with the attributes `batches` and `attempt`), against 257 s in the queue
+  for the median of `fin1`.
+- **The bottleneck moved behind the worker: the tile renderer.** The DLQ criterion of "Run it" holds for
+  `pixel.draw.dlq.sub` but **not for `pixel.processed.dlq.sub`**, which went from 0 to **264** messages during this run
+  ([`app-fix1-downstream.png`](load-tests/app-fix1-downstream.png)):
+  - the backlog of `pixel.processed.sub` peaked at 5 408 messages (21:28 UTC) and was back to 0 at 21:33;
+  - `tile-renderer` reached its ceiling of 10 instances at 21:25 and refused up to about 2 700 requests a minute with
+    `429` ("aborted after waiting … for an available instance"); `draw-worker` had none, and `fin1` had none on the
+    renderer (the slow worker fed it slowly);
+  - the slowest trace ([`app-fix1-trace-slowest.txt`](load-tests/app-fix1-trace-slowest.txt)) is a `pixel.processed process`
+    of 20.6 s made of Firestore transactions and rollbacks.
+- **What it costs, and what is not known.** The pixels are all in Firestore (the worker is the only writer of the grid
+  and applied every batch), and the front applies `t > version` on top of a raster, so a late raster does not hide a
+  pixel. The rasters of the touched tiles may stay behind until a later message re-renders them: **not checked** after
+  this run. Why the renderer saturates is not established. A likely factor is the test itself: every batch paints the same
+  256 x 256 square, so at most 4 tiles, and every message of the run contends for the lease of those few tiles
+  (`tileState/{tx}_{ty}`, see [functions.md](functions.md)). A load spread over the grid was not tested, so it is not
+  known whether a real crowd reaches this. The 264 messages stay in the DLQ of dev, with the alert at 0.
+- **Not from the test:** 27 more batches at 21:29 UTC came from a manual drawing in the web app after the run (they are in
+  the 10 841 "batch applied" lines of the window, not in the 10 814 of the run).
+- The `draw-proxy` curve of [`app-fix1-dashboard-series.png`](load-tests/app-fix1-dashboard-series.png) is again the doubled
+  one (about 120 req/s for 60 sent): the series were read at 30 s, as the console showed them before #197.
 
 ## Open-source entries
 
