@@ -1,7 +1,12 @@
 # Frontend — Pixel Canvas
 
 Canvas 100 000 × 100 000 temps réel (≈ 153 000 tuiles de 256×256, chargées à la demande), utilisable en web et en Discord Activity.
-Vite + TypeScript, rendu Canvas 2D, aucune dépendance runtime.
+Vite + TypeScript, rendu Canvas 2D. Deux dépendances runtime, chargées à la demande : le SDK Discord (dans une Activity
+seulement) et le SDK Firebase (après la connexion, adaptateur GCP).
+
+Documentation de la piste front : [docs/frontend.md](../../docs/frontend.md) (architecture et choix de conception),
+[docs/frontend-security.md](../../docs/frontend-security.md) (ce qui est public et pourquoi),
+[docs/open-source-frontend.md](../../docs/open-source-frontend.md) (chaque dépendance justifiée).
 
 ## Commandes
 
@@ -9,7 +14,7 @@ Vite + TypeScript, rendu Canvas 2D, aucune dépendance runtime.
 npm install
 npm run dev        # backend mock en navigateur, aucun cloud requis
 npm run lint && npm run typecheck && npm test
-npm run build      # un seul artefact, promu dev → prd par la CI (services GCP réels)
+npm run build      # un build par run de déploiement, config lue à l'exécution (services GCP réels)
 ```
 
 ## Architecture
@@ -21,10 +26,10 @@ npm run build      # un seul artefact, promu dev → prd par la CI (services GCP
 
 ## Dessin
 
-- Outils : **Inspect** (`V`, clic = sélection + « Paint this pixel ») et **Brush** (`B`, taille `[` / `]`, 1 à 32).
+- Outils : **Inspect** (`V`, clic = sélection + « Paint this pixel ») et **Brush** (`B`, largeur et hauteur de 1 à 10 000 dans deux champs, `[` / `]` les changent ensemble).
   En mode brush : glisser dessine ; déplacement avec clic milieu/droit, `Espace`+glisser ou deux doigts.
-- Un trait est interpolé (Bresenham), dédupliqué, regroupé (~100 ms) puis envoyé par lots de 256 px max
-  via `Api.draw(pixels, batchId)` (gateway → proxy → broker). Jamais d'écriture directe dans le stockage.
+- Un trait est interpolé (Bresenham), dédupliqué, affiché tout de suite puis envoyé au relâchement par lots de 490 px max
+  (un lot toutes les 250 ms) via `Api.draw(pixels, batchId)` (gateway → proxy → broker). Jamais d'écriture directe dans le stockage.
 - Rendu optimiste (`DrawController.pending`) : le pixel s'affiche tout de suite, puis l'écho temps réel le remplace.
   Rejeté (quota, pause) ou sans réponse sous 15 s : il disparaît avec un message.
 - Mock : limite de 20 px/min par défaut ; `?limit=1000` dans l'URL ou `__mock.setLimit(n)` / `__mock.setPaused(true)` en console.
