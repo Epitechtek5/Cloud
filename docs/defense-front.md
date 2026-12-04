@@ -1,7 +1,7 @@
 # Defense runbook: front part
 
 Part of the defense runbook (#79, subject 5.3), next to [`defense-functions.md`](defense-functions.md) (cloud functions, #133)
-and the infra part (#83). It covers what the front must show: the app on **prd**, the security of the public edge
+and the infra part ([`defense-infra.md`](defense-infra.md), #83). It covers what the front must show: the app on **prd**, the security of the public edge
 (hosting, login, session, Firestore rules) and the pipeline that ships the front. Anyone in the team must be able to run
 it, not only the person who built it, so every step gives the command, what to expect and what to do if it goes wrong.
 
