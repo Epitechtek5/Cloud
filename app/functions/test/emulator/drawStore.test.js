@@ -85,25 +85,72 @@ test("concurrent batches of one user never exceed the limit", emulatorOnly, asyn
   assert.equal((await db.collection("pixels").get()).size, 20);
 });
 
-test("a stroke of one user sent as many parallel batches: all applied at once, quota exact (#180)", emulatorOnly, async () => {
+test("a stroke of one user spread over several instances: all applied at once, quota exact (#180)", emulatorOnly, async () => {
   const db = emulatorDb(DB);
   const waits = [];
-  const store = createDrawStore(db, { defaultLimit: 100_000, windowMs: 60_000, now: () => clock, retry: { sleep: (ms) => (waits.push(ms), new Promise((r) => setTimeout(r, ms))) } });
-  // A new user: the first batches also race to create users/{uid}.
-  const outcomes = await Promise.all(Array.from({ length: 20 }, (_, i) => store.applyBatch(draw(`s${i}`, line(MAX_PIXELS_PER_BATCH, i)))));
+  const retry = { sleep: (ms) => (waits.push(ms), new Promise((r) => setTimeout(r, ms))) };
+  // One store per Cloud Run instance: the instances race on users/{uid}, the batches of one instance do not.
+  const instances = Array.from({ length: 5 }, () => createDrawStore(db, { defaultLimit: 100_000, windowMs: 60_000, now: () => clock, retry }));
+  // A new user: the first groups also race to create users/{uid}.
+  const outcomes = await Promise.all(Array.from({ length: 20 }, (_, i) => instances[i % 5].applyBatch(draw(`s${i}`, line(MAX_PIXELS_PER_BATCH, i)))));
   assert.ok(outcomes.every((o) => !o.duplicate && o.accepted.length === MAX_PIXELS_PER_BATCH && o.rejected.length === 0));
   const user = (await db.doc(`users/${UID}`).get()).data();
   assert.equal(user.used, 20 * MAX_PIXELS_PER_BATCH);
   assert.equal((await db.collection("pixels").get()).size, 20 * MAX_PIXELS_PER_BATCH);
   assert.equal((await db.collection("processedBatches").get()).size, 20);
   // The conflicts happened and were settled in the call, not by a Pub/Sub retry.
-  assert.ok(waits.length > 0, "the parallel batches did conflict on the quota");
+  assert.ok(waits.length > 0, "the instances did conflict on the quota");
 });
 
-test("parallel batches past a tight limit: exactly the limit is accepted, the rest rejected", emulatorOnly, async () => {
+test("the batches of one user waiting on one instance are reserved together, without conflict", emulatorOnly, async () => {
+  const real = emulatorDb(DB);
+  let reads = 0;
+  const db = new Proxy(real, {
+    get(target, key) {
+      if (key === "getAll") return (...refs) => (reads++, target.getAll(...refs));
+      const v = target[key];
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  const waits = [];
+  const store = createDrawStore(db, { defaultLimit: 100_000, windowMs: 60_000, now: () => clock, retry: { sleep: async (ms) => waits.push(ms) } });
+  const outcomes = await Promise.all(Array.from({ length: 20 }, (_, i) => store.applyBatch(draw(`g${i}`, line(MAX_PIXELS_PER_BATCH, i)))));
+  assert.ok(outcomes.every((o) => !o.duplicate && o.accepted.length === MAX_PIXELS_PER_BATCH));
+  // The first batch alone, then the 19 that arrived during its write, in one read and one write.
+  assert.equal(reads, 2);
+  assert.deepEqual(waits, [], "no conflict on users/{uid}");
+  assert.equal((await real.doc(`users/${UID}`).get()).data().used, 20 * MAX_PIXELS_PER_BATCH);
+  assert.equal((await real.collection("pixels").get()).size, 20 * MAX_PIXELS_PER_BATCH);
+});
+
+test("a group replays the batches decided already and decides the others", emulatorOnly, async () => {
+  const db = emulatorDb(DB);
+  const store = createDrawStore(db, { defaultLimit: 20, windowMs: 60_000, now: () => clock });
+  await store.applyBatch(draw("b1", line(5)));
+  // b0 goes alone; b1 (a redelivery) and b2 wait for it and go together.
+  const [b0, b1, b2] = await Promise.all([store.applyBatch(draw("b0", line(4, 1))), store.applyBatch(draw("b1", line(5))), store.applyBatch(draw("b2", line(3, 2)))]);
+  assert.deepEqual([b0.duplicate, b1.duplicate, b2.duplicate], [false, true, false]);
+  assert.deepEqual([b0.accepted.length, b1.accepted.length, b2.accepted.length], [4, 5, 3]);
+  assert.equal((await db.doc(`users/${UID}`).get()).data().used, 12, "b1 counted once");
+  assert.equal((await db.collection("pixels").get()).size, 12);
+});
+
+test("one batch delivered twice at once to two instances is decided once", emulatorOnly, async () => {
+  const db = emulatorDb(DB);
+  const opts = { defaultLimit: 20, windowMs: 60_000, now: () => clock, retry: { sleep: async () => {} } };
+  const outcomes = await Promise.all([createDrawStore(db, opts).applyBatch(draw("twice", line(6))), createDrawStore(db, opts).applyBatch(draw("twice", line(6)))]);
+  assert.deepEqual(outcomes.map((o) => o.duplicate).sort(), [false, true]);
+  assert.ok(outcomes.every((o) => o.accepted.length === 6));
+  assert.equal((await db.doc(`users/${UID}`).get()).data().used, 6);
+  assert.equal((await db.collection("pixels").get()).size, 6);
+});
+
+test("parallel batches past a tight limit: exactly the limit is accepted, in order of arrival, the rest rejected", emulatorOnly, async () => {
   const db = emulatorDb(DB);
   const store = createDrawStore(db, { defaultLimit: 50, windowMs: 60_000, now: () => clock });
   const outcomes = await Promise.all(Array.from({ length: 10 }, (_, i) => store.applyBatch(draw(`t${i}`, line(12, i)))));
+  // One instance: the earliest batches get the quota.
+  assert.deepEqual(outcomes.map((o) => o.accepted.length), [12, 12, 12, 12, 2, 0, 0, 0, 0, 0]);
   assert.equal(outcomes.reduce((n, o) => n + o.accepted.length, 0), 50);
   assert.equal(outcomes.reduce((n, o) => n + o.rejected.length, 0), 70);
   assert.equal((await db.doc(`users/${UID}`).get()).data().used, 50);

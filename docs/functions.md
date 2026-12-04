@@ -134,11 +134,19 @@ writes per batch, no transaction (`store.js`, #180):
 3. **reserves** in one small batched write: the quota `{limit, used, windowStart}` with the precondition
    `lastUpdateTime` = the time it was read (`create` for a user without quota yet), the rejected pixels in
    `userEvents/{uid}_{batchId}` (`reason`, `pixels`, TTL 1 h) and the marker (outcome, `state: reserved`, TTL
-   8 days). If another batch of the user wrote the quota meanwhile, the write fails as a whole and steps 1 to 3
-   run again at once, after a short random wait (up to `MAX_WRITE_ATTEMPTS`, then Pub/Sub retries);
+   8 days). If another instance wrote the quota meanwhile, the write fails as a whole and steps 1 to 3 run again
+   at once, after a short random wait (up to `MAX_WRITE_ATTEMPTS`, then Pub/Sub retries);
 4. **applies** in a second, unconditional batched write: each accepted pixel whole,
    `{x, y, tile, c, a, an, t: serverTimestamp}` (last write wins by server time, never a mix of two draws), and the
    marker moved to `state: applied`.
+
+Steps 1 to 3 are **grouped per user on each instance**: the batches of one user that arrive while a reservation of
+that user runs on the instance wait for it, then go together, in order of arrival (at most `MAX_GROUP_BATCHES`):
+one read, each batch decided against the quota the ones before it left, and one write with the quota, every marker
+and every rejection. The store is built once per instance for that (`src/index.js`). Every batch of a user writes
+the same `users/{uid}`: before this, the 10 batches an instance runs at once raced each other on it, and the load
+test of #195 (one account, about 50 batches a second) lost that race until 44 % of its batches were dead-lettered.
+Now only the instances race, and each race won reserves a whole group.
 
 Then it publishes `pixel.processed` (accepted pixels, rejected with their reason) and edits the `/draw` answer.
 A batch that fails validation but names its author (`batchId`, `user.id`) is recorded as `invalid` in
@@ -152,10 +160,12 @@ may cover a newer pixel of someone else on the same spot (rare, and the quota is
 
 Tests: `test/draw` (rate limit window, override, partial batch, pause, replies, statuses) and
 `test/emulator/drawStore.test.js` (21 pixels in a minute: 20 accepted + 1 `userEvents`; redelivery, concurrent
-redeliveries and concurrent batches without double counting; 20 parallel batches of one user all applied with
-an exact quota; a tight limit under parallel batches; a quota changed between read and write; giving up after
+redeliveries and concurrent batches without double counting; 20 parallel batches of one user over 5 instances all
+applied with an exact quota; on one instance, the same 20 batches reserved in two writes without conflict; a group
+mixing a redelivery and new batches; one batch delivered to two instances at once; a tight limit under parallel
+batches, decided in order of arrival; a quota changed between read and write; giving up after
 `MAX_WRITE_ATTEMPTS`; a crash between reservation and pixels finished by the redelivery; two concurrent writers of one
-pixel; pause; override; invalid batch). `test/draw/store.test.js` covers the retry loop.
+pixel; pause; override; invalid batch). `test/draw/store.test.js` covers the retry loop and the grouping per user.
 
 ## Web API (`src/pixels`, #66)
 

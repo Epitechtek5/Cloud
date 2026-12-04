@@ -1,6 +1,6 @@
 # Google Cloud icons
 
-Unmodified copies of the official Google Cloud product icons, used by `../pixel-canvas.d2`.
+Unmodified copies of the official Google Cloud product icons, used by `../reference/figures.py` (reference diagram).
 
 - Source: the Google Cloud icon library, <https://cloud.google.com/icons> ("Official Google Cloud icons to build your own
   architectural diagrams or reference architectures"). Icon system of 2025, described in
@@ -14,9 +14,10 @@ Unmodified copies of the official Google Cloud product icons, used by `../pixel-
 
 ## Why copies and not URLs
 
-The official icons are only published as zip archives, so D2 cannot load them by URL. The third-party URL set of
-`icons.terrastruct.com` is not Google's and may be taken down or changed. The few files needed are small
-(under 5 KB each), so they are kept in the repository: the diagram renders offline and in CI without a network call.
+The official icons are only published as zip archives, so the figures cannot load them by URL. Third-party URL sets
+such as `icons.terrastruct.com` are not Google's and may be taken down or changed. The few files needed are small
+(under 5 KB each), so they are kept in the repository and embedded in each SVG: the diagram renders offline and in CI
+without a network call.
 
 ## Which icon for which product
 
@@ -31,8 +32,7 @@ says which product it is.
 | `ServerlessComputing-512-color.svg` | Cloud Functions (Cloud Run functions) |
 | `Databases-512-color.svg` | Firestore |
 | `DataAnalytics-512-color.svg` | Pub/Sub |
-| `IntegrationServices-512-color.svg` | API Gateway, Eventarc |
+| `IntegrationServices-512-color.svg` | API Gateway |
 | `Networking-512-color-rgb.svg` | VPC, Cloud NAT, Cloud Load Balancing, Cloud CDN |
 | `SecurityIdentity-512-color.svg` | Secret Manager, IAM, Workload Identity Federation |
 | `Observability-512-color.svg` | Cloud Logging, Monitoring, Trace |
-| `DevOps-512-color.svg` | Artifact Registry, Cloud Build |

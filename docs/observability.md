@@ -16,7 +16,7 @@ by the pipeline with the rest of the stack, so dev and prd each have one ("Pixel
 | Queues | backlog (`num_undelivered_messages`), oldest unacked age, push ack latency p95, push responses by class, per subscription | a backlog that rises then drains is normal under load; one that keeps growing means the worker is too slow or failing |
 | DLQ | messages waiting in each `<channel>.dlq.sub`, messages dead-lettered per minute | anything above 0 is a message that failed 5 times: inspect it (below) |
 | API Gateway | requests by response class, latency p50/p95/p99 | 4xx are mostly expired JWTs (401) or invalid batches (400) |
-| Firestore, buckets | reads/writes/deletes per second, API errors by code, bucket operations | writes follow accepted pixels; `ABORTED` errors are contended transactions (the draw worker uses none since #180: a quota conflict is retried in the call and shows as several `firestore reserve quota` spans) |
+| Firestore, buckets | reads/writes/deletes per second, API errors by code, bucket operations | writes follow accepted pixels; `ABORTED` errors are contended transactions (the draw worker uses none since #180: a quota conflict is retried in the call and shows as the `attempt` attribute of the `firestore reserve quota` span) |
 | Application | draw batches by outcome, rejected batches by user, function errors, refused admin commands | log-based metrics below |
 
 ### Log-based metrics (`monitoring.tf`)
@@ -64,7 +64,8 @@ One user action is **one trace**:
 POST /pixels (draw-proxy, SERVER, child of the gateway's traceparent / X-Cloud-Trace-Context)
 └─ pixel.draw publish (PRODUCER)          traceparent copied into the Pub/Sub message attributes
    └─ pixel.draw process (draw-worker, CONSUMER)
-      ├─ firestore reserve quota (CLIENT)     one per attempt (attribute `attempt`), retried on a quota conflict
+      ├─ firestore reserve quota (CLIENT)     the wait for the user's group and its reservation (attributes `batches`:
+      │                                       batches of the group, `attempt`: attempts it took on quota conflicts)
       ├─ firestore write pixels (CLIENT)
       └─ pixel.processed publish (PRODUCER)
 

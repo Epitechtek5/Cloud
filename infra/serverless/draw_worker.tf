@@ -48,7 +48,9 @@ module "draw_worker" {
   timeout_seconds = 25
   # A brush burst scales out here; the quota is written only if unchanged since
   # read (lastUpdateTime precondition), which keeps each user's quota exact
-  # across instances and concurrent requests without any lock.
+  # across instances and concurrent requests without any lock. The batches of
+  # one user waiting on an instance share one quota write (store.js), so only
+  # the instances race on users/{uid}.
   # Each batch mostly waits on Firestore, so one instance handles several at
   # once (Cloud Run needs a full vCPU for concurrency > 1). 20 x 10 = 200
   # batches in flight: past that Cloud Run answers 429, which Pub/Sub counts as
