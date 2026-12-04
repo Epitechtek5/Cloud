@@ -186,12 +186,11 @@ temps réel au pixel près (agrégat) ; à valider que c'est acceptable pour le 
   (1) la gateway (pas de cache, JWT exigé, un appel de fonction par tuile) ; (2) une fonction `tile-reader` derrière le CDN
   (essayée dans #68 : `allUsers` en `run.invoker` protégé par l'ingress seulement, accès Firestore exposé) ; (3) URLs signées (un
   aller-retour de plus par tuile). `gateway_tiles_route` reste `false`.
-- **B. Hébergement du front.** `deploy-env.yml` passe `dist/` à Terraform (`app_artifact_dir`) et attend un output `app_url`.
-  Qui génère `/config.json` (`env`, `apiBase`, `discordClientId` de l'environnement, config Firebase) à côté de `dist/` ?
-  **Proposé par #70 (provisoire, à valider)** : la stack `infra/serverless` (Terraform) écrit `config.json` à partir des
-  tfvars de l'environnement, à côté du même `dist/` promu de dev à prd. Hébergement : bucket privé derrière un load
-  balancer HTTPS externe global avec Cloud CDN ; `app_url` est l'URL du front. Sans nom de domaine, l'hôte est
-  `<ip>.sslip.io` (voir `infra/serverless/README.md`, « Frontend hosting »). `apiBase` reste vide jusqu'à la gateway (#60).
+- **B. Hébergement du front. Tranchée et livrée (#70, #60).** `deploy-env.yml` passe `dist/` à Terraform (`app_artifact_dir`) et
+  attend un output `app_url` (l'URL du front). La stack `infra/serverless` écrit `config.json` (`env`, `apiBase` = URL de l'API
+  Gateway, `discordClientId`, config Firebase) à partir des tfvars de l'environnement, à côté du `dist/` du run (un build par run de déploiement, un environnement par run, la même configuration à l'exécution).
+  Hébergement : bucket privé derrière un load balancer HTTPS externe global avec Cloud CDN ; sans nom de domaine, l'hôte est
+  `<ip>.sslip.io` (voir `infra/serverless/README.md`, « Frontend hosting », et [frontend.md](frontend.md)).
 - **C. Granularité des tuiles Firestore et fréquence de régénération des rasters.** **DÉCISION PROVISOIRE (#59)**, à valider avec
   Quentin : tuiles de **256x256** ; rasters régénérés **par événement, avec coalescence par tuile** (un seul rendu en cours par tuile,
   aucun rendu pour une tuile calme). **Réalisé dans #68** (un leader par tuile, au plus un rendu par tuile toutes les 1,5 s, rendu
