@@ -15,7 +15,7 @@ The exact messages exchanged with the services (routes, Firestore documents, rul
 | --- | --- |
 | What | A 100 000 x 100 000 pixel canvas, live for every user, in a browser tab or inside a Discord Activity |
 | Stack | Vite + TypeScript, rendering with the Canvas 2D API, no UI framework |
-| Code | [`app/frontend`](../app/frontend), about 3 900 lines with their tests (17 test files, 151 tests) |
+| Code | [`app/frontend`](../app/frontend), about 5 200 lines with their tests (19 test files, 196 tests) |
 | Runtime dependencies | `@discord/embedded-app-sdk` (loaded only inside Discord) and `firebase` (loaded after the login) |
 | Hosting | Static files in a **private** bucket, behind an HTTPS load balancer and Cloud CDN (#70, [`infra/serverless/README.md`](../infra/serverless/README.md), "Frontend hosting") |
 | Talks to | API Gateway (writes, pixel lookup, login), Firestore (read-only real time), tile rasters (first image of a tile) |
@@ -76,16 +76,26 @@ the platform detection. They do not need a browser, because the browser parts ar
 - **`/admin clear`.** `clearedAt` comes from `session/state`. No tile is opened before the first `session/state` snapshot,
   so a tile never replays pixels a clear erased. A raster rendered before the clear is dropped, and a newer clear reloads
   the open tiles it makes stale (`TileManager.setClearedAt`).
-- **Drawing.** Two tools: *Inspect* (click selects a pixel, `GET /pixels/{x}/{y}`) and *Brush* (size 1 to 32). A stroke is
-  interpolated (Bresenham), deduplicated, grouped for about 100 ms and sent in batches of at most 256 pixels
-  (`MAX_DRAW_BATCH`, the limit of the proxy) with a fresh `batchId`, the idempotency key of the worker. The pixel shows
-  at once (optimistic layer); the real-time echo replaces it. A pixel rejected (quota, pause, invalid) or left without any
-  answer for 15 s is removed with a message: the server stays authoritative.
+- **Drawing.** Two tools: *Inspect* (click selects a pixel, `GET /pixels/{x}/{y}`) and *Brush* (width and height, 1 to
+  10 000 each, in two number fields). A stroke is interpolated (Bresenham) and deduplicated; its pixels show at once
+  (optimistic layer) but nothing is sent while the pointer is down: the whole stroke goes out at the release
+  (`pointerup`, `pointercancel`), in batches of at most 490 pixels (`MAX_DRAW_BATCH`, the limit of the proxy), one
+  every 250 ms (`BATCH_INTERVAL_MS`, a single timeout), each with a fresh `batchId`, the idempotency key of the worker.
+  The real-time echo of a pixel (same colour) replaces its optimistic copy; a delta of another colour never drops a pixel
+  that is still queued. The quota the user sees and the front enforces is the server's minus the pixels shown but not
+  yet confirmed: a stroke paints and sends at most what remains, the rest is dropped at once (the worker would reject
+  it anyway, this only saves requests), and the toolbar says when the fixed 60 s window refills. While the quota is
+  unknown (first stroke of a user), one batch goes out and the rest waits for the answer. Rate limit and pause notices
+  are throttled to one every 3 s. A pixel rejected (quota, pause, invalid) or left without any answer for 15 s is
+  removed with a message: the server stays authoritative.
 
 ## Runtime configuration: one build for every environment
 
-`npm run build` produces **one** artefact (`dist/`). `deploy.yml` builds it once; `deploy-env.yml` hands the same files
-to Terraform for `dev`, then for `prd`. Nothing specific to an environment is compiled in. The values that differ are in
+`npm run build` produces **one** artefact (`dist/`) with the same command for every environment: `deploy.yml` builds it
+once per run and `deploy-env.yml` hands those files to Terraform for the single environment of the run (`dev` on a push
+to `dev`, `prd` on a release tag, [`ci/release.md`](ci/release.md)). The run of a tag rebuilds instead of taking the
+artefact of the last `dev` run, so the two builds are identical in procedure, not byte for byte. Nothing specific to an
+environment is compiled in, which is what makes them equivalent. The values that differ are in
 `/config.json`, **written by the `infra/serverless` stack** next to the build from the tfvars of the environment
 (`frontend.tf`, `frontend_runtime_config`) and read by `loadRuntimeConfig` before anything else:
 
@@ -158,7 +168,7 @@ waiting for a handshake that never comes.
 | `api.ts` | `Api` | `POST /pixels` (only `202` is success), `GET /pixels/{x}/{y}` (`404` is "never painted"); validates coordinates before the call and the shape of the answer after |
 | `tiles.ts` | `TileSource` | `GET {tilesBase}/{tx}/{ty}.png`; `404` is an empty tile (version 0); a `200` that is not a PNG, or has no valid version, is an error and the tile is retried at the next move |
 | `pngVersion.ts` | version of a raster | Reads the `tEXt` chunk `Tile-Version` that the tile renderer writes before the image data. The image and its version are one object: the load balancer serves the bucket as is, and a CDN copy cannot pair the bytes of one render with the version of another |
-| `realtime.ts`, `firestoreStore.ts`, `mappers.ts` | `RealtimeChannel` | `pixels where tile == "tx_ty" and t > since orderBy t limit 65536`, with `since = max(version, clearedAt)`; `session/state` (`paused`, `clearedAt`); `users/{uid}`; `userEvents where uid == me and t > page opening`. Only added or modified documents are deltas |
+| `realtime.ts`, `firestoreStore.ts`, `mappers.ts` | `RealtimeChannel` | `pixels where tile == "tx_ty" and t > since orderBy t limit 10000` (`TILE_QUERY_LIMIT`, the largest limit Firestore accepts; a full result is paged: listen again from the newest `t` received), with `since = max(version, clearedAt)`; `session/state` (`paused`, `clearedAt`); `users/{uid}`; `userEvents where uid == me and t > page opening`. Only added or modified documents are deltas |
 
 Details worth knowing: the quota is stored when the user draws, so once the 60 s window ends the front announces the
 full quota with **one `setTimeout`** (not polling); `version` is rounded down to the millisecond, so a pixel may arrive
@@ -194,8 +204,8 @@ WebGL (faster for millions of draws but more code, context loss handling and no 
 ### Why 256 x 256 tiles and a grid of 391 x 391
 
 One tile is 64 KiB of RGBA: small enough to download and decode in a few milliseconds, large enough that a screen needs
-only a few. 256 is also the size the Firestore model uses (one query per tile, at most 65 536 documents, which is the
-`limit` the rules enforce), see [`data-model.md`](data-model.md) sections 2 and 4. **Alternative still discussed by the team:**
+only a few. 256 is also the size the Firestore model uses (one query per tile; a tile holds at most 65 536 documents, read
+10 000 at a time, which is the `limit` the rules enforce), see [`data-model.md`](data-model.md) sections 2 and 4. **Alternative still discussed by the team:**
 512 x 512 tiles (open question C, provisional decision #59 keeps 256). The front only needs `TILE_SIZE` to change.
 
 ### Why raster first, then subscribe from its version
@@ -224,8 +234,10 @@ touch the UI).
 
 ### Why one build and a runtime `/config.json`
 
-The subject asks for the same artefact in dev and prd (promotion, not rebuild). A build with the environment compiled in
-would be a different artefact per environment. The environment-specific values are all public, so a file next to the
+The subject asks for the same artefact in dev and prd. A build with the environment compiled in would be a different
+artefact per environment, whereas here a build contains no value of any environment (the code of `dev` and of the tagged
+`main` commit can differ, the way they are built and configured cannot). Promoting the very bytes of a `dev` run to `prd`
+would need `deploy.yml` to reuse its artefact instead of rebuilding at the tag: a known gap, not done. The environment-specific values are all public, so a file next to the
 build is enough, and Terraform already knows them. **Rejected:** `VITE_*` variables at build time (one build per
 environment, what is tested is not what is deployed); generating `config.json` in the workflow (the values live in
 tfvars, a second source of truth).
@@ -272,6 +284,10 @@ the login screen from appearing.
 
 - **Zoom out is capped at 0.5x.** A 100 000-wide grid shows about 1 % of its width at that scale. The mini-map
   (question D, section 4 of the contract) is not built; the "go to (x, y)" form teleports instead.
+- **A tile that answered `404` is not asked again for 30 s**, also across a reload (`pixelcanvas.emptyTiles` in the
+  browser storage): nearly the whole grid is empty, so asking at each pan fills the console with 404s. It is safe, since
+  an empty tile is subscribed from `clearedAt` and a pixel painted meanwhile still arrives through the channel.
+  Rasters carry `Cache-Control: max-age=10`, so a reload sees recent drawings within seconds.
 - **A tile without a usable raster** (never painted: `404`; or a raster rendered before the last clear, which a CDN copy
   can serve for its `max-age`: dropped) starts from Firestore with `since = max(0, clearedAt)`. It works, and such a tile
   has only the pixels painted since the clear to read.
@@ -284,4 +300,4 @@ the login screen from appearing.
 `ci-frontend.yml`, only when `app/frontend/**` changes: `npm ci`, `eslint`, `tsc --noEmit`, `vitest`, `vite build` (job
 `test`), and `npm audit --omit=dev --audit-level=high` with the exception mechanism of
 [`ci/dependency-audit.md`](ci/dependency-audit.md) (job `audit`). `ci-security.yml` also scans the front with gitleaks and
-semgrep. The artefact deployed is built once by `deploy.yml`, from the same commands.
+semgrep. Each deployed artefact is built once per run by `deploy.yml`, from the same commands.

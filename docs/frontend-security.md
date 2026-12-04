@@ -26,7 +26,7 @@ The security of the project never depends on hiding one of them.
 | Public value | Where | Why it is safe |
 | --- | --- | --- |
 | Discord application id (`client_id`), today one for dev and prd (#161) | `/config.json`, every authorize URL | An OAuth client id identifies the application, it is not a credential. Using it needs the **client secret** (Secret Manager, read only by `auth-discord`) and a redirect URI that is **registered** in the Developer Portal and in the function's allow-list `auth_discord_redirect_uris` |
-| Firebase web API key | `/config.json` (`firebase.apiKey`) | Google's own documentation: for Firebase web apps the key is an identifier of the project, not a secret. It grants nothing by itself: what a signed-in client may do is decided by the **Firestore security rules** (read only, own documents, `limit <= 65536`, only a *custom token* sign-in provider accepted), and signing in needs a custom token that only `auth-discord` can mint. The key can additionally be restricted (see below) |
+| Firebase web API key | `/config.json` (`firebase.apiKey`) | Google's own documentation: for Firebase web apps the key is an identifier of the project, not a secret. It grants nothing by itself: what a signed-in client may do is decided by the **Firestore security rules** (read only, own documents, `limit <= 10000`, only a *custom token* sign-in provider accepted), and signing in needs a custom token that only `auth-discord` can mint. The key can additionally be restricted (see below) |
 | `projectId`, `authDomain`, `apiBase` | `/config.json` | Names and URLs. The gateway rejects calls without a valid JWT, Firestore rejects anything the rules do not allow |
 | Tile rasters (`/tiles/*`, #68) | CDN, no `Authorization` | A raster is the public picture of the canvas; there is nothing in it that the live canvas does not show. The bucket behind it is still private: a backend bucket of the front's load balancer serves it through the load balancer's service agent (`objectViewer` on that bucket), with no function in front (#68, #143) |
 | The bundle and its source maps | CDN | The repository is public. Source maps are published on purpose, they leak nothing the repo does not show |
@@ -63,7 +63,7 @@ Details of every role: [`functions.md`](functions.md) and the infra track page [
 - **Never trust the answer shape.** `exchange.ts`, the gateway client and the tile source validate the type of every
   field they read, and refuse a non-PNG tile or a PNG without a valid `Tile-Version` chunk (`pngVersion.ts`) rather than
   display a wrong state.
-- **Input checked twice.** The front refuses coordinates outside the grid and batches above 256 pixels before sending;
+- **Input checked twice.** The front refuses coordinates outside the grid and batches above 490 pixels before sending;
   the proxy and the worker validate again, because a modified client would skip the first check.
 - **Read-only real time.** The front only builds queries that the Firestore rules accept; a write attempt is refused by the
   rules, and the rules are tested in the emulator (`ci-firestore-rules`).
