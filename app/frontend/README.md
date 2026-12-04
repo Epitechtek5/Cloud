@@ -14,7 +14,7 @@ Documentation de la piste front : [docs/frontend.md](../../docs/frontend.md) (ar
 npm install
 npm run dev        # backend mock en navigateur, aucun cloud requis
 npm run lint && npm run typecheck && npm test
-npm run build      # un seul artefact, promu dev → prd par la CI (services GCP réels)
+npm run build      # un build par run de déploiement, config lue à l'exécution (services GCP réels)
 ```
 
 ## Architecture

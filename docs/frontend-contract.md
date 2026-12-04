@@ -188,7 +188,7 @@ temps réel au pixel près (agrégat) ; à valider que c'est acceptable pour le 
   aller-retour de plus par tuile). `gateway_tiles_route` reste `false`.
 - **B. Hébergement du front. Tranchée et livrée (#70, #60).** `deploy-env.yml` passe `dist/` à Terraform (`app_artifact_dir`) et
   attend un output `app_url` (l'URL du front). La stack `infra/serverless` écrit `config.json` (`env`, `apiBase` = URL de l'API
-  Gateway, `discordClientId`, config Firebase) à partir des tfvars de l'environnement, à côté du même `dist/` promu de dev à prd.
+  Gateway, `discordClientId`, config Firebase) à partir des tfvars de l'environnement, à côté du `dist/` du run (un build par run de déploiement, un environnement par run, la même configuration à l'exécution).
   Hébergement : bucket privé derrière un load balancer HTTPS externe global avec Cloud CDN ; sans nom de domaine, l'hôte est
   `<ip>.sslip.io` (voir `infra/serverless/README.md`, « Frontend hosting », et [frontend.md](frontend.md)).
 - **C. Granularité des tuiles Firestore et fréquence de régénération des rasters.** **DÉCISION PROVISOIRE (#59)**, à valider avec

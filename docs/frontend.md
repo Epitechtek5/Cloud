@@ -44,7 +44,7 @@ result of a write the same way it sees everybody else's: through the Firestore l
 | --- | --- |
 | `src/contract.ts` | The three interfaces the UI depends on (`TileSource`, `RealtimeChannel`, `Api`, bundled as `Backend`) and the grid constants |
 | `src/backend/` | `index.ts` picks the implementation; `mock.ts` is the in-browser fake; `gcp/` is the real adapter ([below](#the-gcp-adapter)) |
-| `src/canvas/` | `canvasApp.ts` (wires the canvas, the controls and the tile manager; defines `PREFETCH_MARGIN`), `geometry.ts` (viewport maths), `tileManager.ts` (which tiles are alive), `surface.ts` (one canvas per tile), `renderer.ts` (draws a frame), `controls.ts` (pan, zoom, touch), `brush.ts` (stroke interpolation) |
+| `src/canvas/` | `canvasApp.ts` (wires the canvas, the controls and the tile manager; defines `TILE_SETTLE_MS`, `TILE_GRACE_MS` and `MAX_PARKED_TILES`), `geometry.ts` (viewport maths), `tileManager.ts` (which tiles are alive), `surface.ts` (one canvas per tile), `renderer.ts` (draws a frame), `controls.ts` (pan, zoom, touch), `brush.ts` (stroke interpolation) |
 | `src/draw/drawController.ts` | Batches pixels, optimistic layer, rollback on rejection |
 | `src/auth/` | `web.ts` (redirect, code + PKCE), `pkce.ts` (`state`, verifier and S256 challenge), `activity.ts` (Discord SDK), `exchange.ts` (`POST /auth/discord`), `mock.ts` |
 | `src/net.ts` | `lateFetch`: `fetch` looked up at call time (see [Discord Activity](#discord-activity)) |
@@ -62,9 +62,12 @@ the platform detection. They do not need a browser, because the browser parts ar
 - **Grid and tiles.** The grid is `100 000 x 100 000` (`GRID_SIZE`), cut in tiles of `256 x 256` (`TILE_SIZE`), that is
   `391 x 391 = 152 881` tiles. The same constants are used by the services; the data model behind them is in
   [`data-model.md`](data-model.md).
-- **Only the visible tiles exist.** `TileManager.setVisible` receives the tile range of the viewport plus a margin of one
-  tile (`PREFETCH_MARGIN`). A tile entering the range is opened, a tile leaving it is evicted: its raster is dropped
-  **and** its subscription is cancelled. Zooming out is capped at 0.5x (about 100 tiles on a large screen), because
+- **Only the visible tiles exist.** `TileManager.setVisible` receives the tile range of the viewport plus a margin given by
+  `prefetchMargin(scale)` in `geometry.ts`: one tile at a zoom of 1x or more, none below. A tile entering the range is
+  opened. A tile leaving it is **not** evicted at once (a small pan would reload it): it stays loaded and subscribed for
+  15 s (`TILE_GRACE_MS`), with at most 64 such parked tiles (`MAX_PARKED_TILES`), the oldest evicted first; evicting a
+  tile drops its raster **and** cancels its subscription. A zoom gesture opens the tiles of where it ends, after 150 ms
+  without movement (`TILE_SETTLE_MS`, #175), not those it crosses. Zooming out is capped at 0.5x (about 100 tiles on a large screen), because
   below that a screen would need thousands of listeners.
 - **One canvas per tile.** Each tile has its own 256 x 256 canvas (`CanvasTileSurface`). A delta repaints one pixel on
   it; a frame only copies the visible tile canvases to the screen canvas (`drawImage`, smoothing off, edges snapped to
@@ -276,7 +279,7 @@ could paint at will).
 ### Why the Discord SDK and the Firebase SDK are loaded on demand
 
 A tab of the web version needs neither Discord's SDK nor, before login, Firebase's. Dynamic `import()` gives separate
-chunks: the entry chunk is 29 kB (11 kB gzipped) and the Discord SDK (47 kB gzipped) only loads in an Activity; the Firebase
+chunks: the entry chunk is 35 kB (12.6 kB gzipped) and the Discord SDK (47 kB gzipped) only loads in an Activity; the Firebase
 SDK is its own chunk loaded after the login. Faster first paint, and a failing real-time layer cannot prevent
 the login screen from appearing.
 
