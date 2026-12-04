@@ -69,7 +69,12 @@ on dev and prd, #187): its curve starts at 1, not at 0, and the first batches of
    /admin ratelimit user:@member limit:10000
    ```
 
-   (100000 per minute is the maximum since #168; 10000 is plenty for the default run.) Put them back to the default afterwards (`limit:20`).
+   The limit is in pixels per minute and must cover what one account sends: `RATE x PIXELS_PER_BATCH x 60` at the
+   plateau, divided by the number of accounts. **10000 only covers the default run** (`RATE=20`, `PIXELS_PER_BATCH=1`,
+   1 200 pixels a minute). The recorded run (60 requests a second of 10 pixels, 36 000 pixels a minute at the plateau) used the
+   maximum, 100000 (since #168). With too low a limit the worker rejects the surplus for quota, and a batch that gets
+   nothing writes nothing on `users/{uid}` (#169): the test would then load the quota document much less than it
+   claims to, so always record the limit with the run. Put the limits back to the default afterwards (`limit:20`).
 3. **k6**: `brew install k6` (or the [official packages](https://grafana.com/docs/k6/latest/set-up/install-k6/)).
 4. The URL of the dev gateway: `terraform output gateway_url` of the `serverless` stack, or the `gateway_url` output
    in the deploy logs.
@@ -133,7 +138,7 @@ To fill in after a run (date, environment, who ran it, links or screenshots of t
 
 | Date | Jobs x duration | Peak runner pods | Peak nodes | Dispatch to first new node | End of jobs to minimum nodes | Dashboard capture |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-04, Raphael-Clenet, prd runners cluster | 6 jobs x 6 min ([run 47339368616](https://github.com/Epitechtek5/Cloud/actions/runs/47339368616), 14 min 30 s in all) | 4 running at most (the PR scale set cap), 3 pending at most | 3, the pool maximum, from 2 at dispatch | 5 s to the autoscaler decision (12:59:29 UTC), node created at 12:59:30, first runner pod running at about 13:00:30 | 6 min 45 s to the first node removal (decision 13:20:39), 14 min 21 s to the minimum (1 node at 13:28:15) | [`foundation-series.png`](load-tests/foundation-series.png) |
+| 2026-12-04, Raphael-Clenet, prd runners cluster | 6 jobs x 6 min ([run 47339368616](https://github.com/Epitechtek5/Cloud/actions/runs/47339368616), 14 min 30 s in all) | 4 runner pods running at most (the PR scale set cap); at most 2 jobs waiting for a runner | 3, the pool maximum, from 2 at dispatch | 5 s to the autoscaler decision (12:59:29 UTC), node created at 12:59:30, first runner pod running at about 13:00:30 | 6 min 45 s to the first node removal (decision 13:20:39), 14 min 21 s to the minimum (1 node at 13:28:15) | [`foundation-series.png`](load-tests/foundation-series.png) |
 
 How to read these numbers, and what they do not show:
 
@@ -141,12 +146,17 @@ How to read these numbers, and what they do not show:
   12:54:15, before the test. So the test's own scale-up is **2 to 3 nodes**, and 3 is the
   ceiling (`runners_max_nodes`). A cleaner curve from the minimum needs a run started when the pool is at 1 node and no
   CI is running.
-- 6 jobs on a scale set capped at 4 runners: 4 ran at once, the other 2 waited for a runner (the "jobs pending" curve),
-  then ran when the first ones finished. That is the bound working, as designed.
+- 6 jobs on a scale set capped at 4 runners: 4 ran at once, the other 2 **jobs** waited for a runner (the "jobs pending"
+  curve; the table counts pods for the running ones and jobs for the waiting ones), then ran when the first ones finished. That is the bound working, as designed.
 - The node that stays is the one hosting the listener of the trusted scale set (the autoscaler logs
   `no.scale.down.node.pod.not.backed.by.controller` for it): the minimum of 1 is that node.
-- The scale-down was slower than the "about 10 idle minutes" expected: the first node left 6 min 45 s after the last
-  job (the autoscaler needs the node to be unneeded for a while), the second 7 min later.
+- **Scale-down.** The first node was removed 6 min 45 s after the *last* job ended (13:13:53), the second about 7 min
+  later (13:27:36). Measured from the last job this is faster than the "about 10 idle minutes" expected, but the last
+  job is the wrong origin: the second wave had only 2 jobs (3 and 5, from 13:07:35), the 4 jobs of the first wave
+  having ended by 13:07:15. If the capacity freed then was enough to drop a node, that node was unneeded from about
+  13:07:15 and left 13 min 24 s later, slower than the 10 minutes. Only the return to the minimum is clearly slower than expected
+  (14 min 21 s after the last job). Which of the two it is cannot be told from these series: it would take a run
+  with one wave only.
 - The curves are the series of the dashboard panels, read from the Monitoring API (same metrics and aggregations; no secret involved). The node count is also sampled every 20 s from the Compute API
   ([`foundation-nodes.csv`](load-tests/foundation-nodes.csv)); the autoscaler decisions of the window are in
   [`foundation-autoscaler.txt`](load-tests/foundation-autoscaler.txt). The decisions at 13:28:48 are another CI run
@@ -154,9 +164,9 @@ How to read these numbers, and what they do not show:
 
 ### Application
 
-| Date | Rate and duration | Identities | Peak instances (proxy / worker) | Peak backlog | Drain time | p95 latency | Error rate | DLQ | Capture |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-04, Raphael-Clenet, dev | k6 `RUN_ID=fin1`: 10 814 requests of 10 pixels (52 req/s on average, 60 planned at the plateau), 3 min 30 s from 13:39:14 UTC | **1** account | 10 / 20, **both at their ceiling** | 8 585 messages (13:45 UTC) | k6 ended 13:42:44, backlog back to 0 at 13:57 (about 14 min) | gateway side (k6): 430 ms. `draw-worker`: 8 to 11.5 s | 0 % at the gateway (every request `202`); **4 773 batches (44 %) dead-lettered** | **232 to 5 005: did not stay at 0** | [`app-dashboard-series.png`](load-tests/app-dashboard-series.png), [median trace](load-tests/app-trace-median.png), [slowest worker span](load-tests/app-trace-slowest.png), [k6](load-tests/k6-output.txt) |
+| Date | Rate and duration | Identities | Rate limit of the account | Peak instances (proxy / worker) | Peak backlog | Backlog back to 0 | p95 latency | Error rate | DLQ | Capture |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-04, Raphael-Clenet, dev | k6 `RUN_ID=fin1`: 10 814 requests of 10 pixels (52 req/s on average, 60 planned at the plateau), 3 min 30 s from 13:39:14 UTC | **1** account | **100000 pixels a minute** (the maximum): no batch rejected for quota, 6 043 batches applied (60 429 pixels), `limit` 100000 on each of them in the worker logs | 10 / 20, **both at their ceiling** | 8 585 messages (13:45 UTC) | 13:57 UTC, 14 min after k6 ended (13:42:44): partly because **4 773 messages were moved to the DLQ**, not because they were processed | gateway side (k6): 430 ms. `draw-worker`: 8 to 11.5 s | 0 % at the gateway (every request `202`); **4 773 batches (44 %) dead-lettered** | **232 to 5 005: did not stay at 0** | [`app-dashboard-series.png`](load-tests/app-dashboard-series.png), [median trace](load-tests/app-trace-median.png), [slowest worker span](load-tests/app-trace-slowest.png), [k6](load-tests/k6-output.txt) |
 
 How to read this run, and what it does not show:
 
@@ -165,24 +175,40 @@ How to read this run, and what it does not show:
 - **The worker side does not.** The batches of one user all update the same quota document `users/{uid}`. At about
   50 batches a second the optimistic reservation of #181 loses the race again and again: the worker logs
   `QuotaConflict: the quota changed since it was read`, retries (up to `MAX_WRITE_ATTEMPTS`, 25) and each batch holds
-  its slot for seconds. The 20 instances at concurrency 10 are then full (Cloud Run answers "aborted after waiting too
+  its slot for seconds. A quick capacity check supports this: a delivery that fails holds its slot for about 10 s
+  (25 attempts of about 400 ms), and 20 instances at concurrency 10 are 200 slots, so at most about 20 batches a
+  second can be in that state, against about 50 coming in. The 20 instances are then full (Cloud Run answers "aborted after waiting too
   long for an available instance", 391 times in the logs), Pub/Sub redelivers, and a batch is dead-lettered after 5
   attempts (`max_delivery_attempts`). The result is a queue that grows to 8 585 messages and 44 % of the batches in the
   DLQ, so their pixels were not written.
 - **This is the worst case for that mechanism, not a typical load**: one account sending about 520 pixels a second.
-  Several accounts would spread the conflicts over several documents. That is a hypothesis: it was **not tested** (one
-  test identity), and a second run with several accounts or with one account at a lower rate is needed to say it.
+  The rate limit of that account was 100000 a minute, so nothing was rejected for quota and every batch reached the
+  quota document: with a lower limit, the batches that get nothing write nothing on `users/{uid}` (#169) and the
+  contention would have been lower. Several accounts would spread the conflicts over several documents. That is a
+  hypothesis: it was **not tested** (one test identity). The cause is addressed by #197 (the batches of one user
+  that wait on an instance are reserved together, in one read and one write, so only the instances race on
+  `users/{uid}`, 20 at most instead of 200 batches); what #197 changes has to be measured by a **second run**, after
+  it is deployed to dev: one account at the same rate, and 2 or 3 accounts. It is not done yet, so the table has no
+  row for it.
 - The test therefore did what it is for: it found a limit. The DLQ criterion of step 3 of "Run it" ("stays at 0") is **not met**, and the
   DLQ of dev now holds 4 773 more messages than before the run (232 before): they are not redriven.
-- **Reading the traces.** The median trace ([`app-trace-median.txt`](load-tests/app-trace-median.txt)) shows
+- **Reading the traces.** Both traces are **failed deliveries**: each has exactly 25 `firestore reserve quota` spans,
+  which is `MAX_WRITE_ATTEMPTS`, so both gave up on `QuotaConflict` (and went back to Pub/Sub). Even the median trace is a
+  failure, which is the strongest evidence of the mechanism. The median trace
+  ([`app-trace-median.txt`](load-tests/app-trace-median.txt)) shows
   `POST /pixels` and `pixel.draw publish` in 27 ms, then **257 s** in the queue before `pixel.draw process`, which
   itself takes 10.6 s. The slowest one ([`app-trace-slowest.txt`](load-tests/app-trace-slowest.txt)) is a
-  `pixel.draw process` of 12.6 s with about 25 attempts of `firestore reserve quota`; it has no `POST /pixels` root span
+  `pixel.draw process` of 12.6 s with 25 attempts of `firestore reserve quota`; it has no `POST /pixels` root span
   (the console reports a missing parent), so it only measures the worker. The two traces are the median and the
   maximum of the duration of the first span found for each correlation id among the first 3 000 traces of the run, not
   an end-to-end latency.
-- **A discrepancy not explained**: the panel "requests per second" of `draw-proxy` reaches about 120 req/s while k6
-  sent 60 at most. The k6 count is the reference for the request rate; the panel is used here for the shape of the curves.
+- **The panel "requests per second" of `draw-proxy` read twice the real rate** (about 120 req/s while k6 sent 60 at
+  most), and the cause is known (#197): Cloud Run writes `request_count` once a minute, and on a short time range the
+  console aligned the panel on 30 s, so `ALIGN_RATE` divided a one-minute count by 30 s. Read from the Monitoring API
+  for 13:41 to 13:42 UTC (3 591 requests): 59.9 req/s at 60 s, 119.7 at 30 s, 359 at 10 s. The k6 count was right.
+  The charts of this page were drawn from the series as they stood on the dashboard, so the `draw-proxy` curve of
+  [`app-dashboard-series.png`](load-tests/app-dashboard-series.png) is the doubled one; since #197 every chart of the
+  dashboard has `minAlignmentPeriod = "60s"`. The k6 count stays the reference for the request rate.
 - The charts are the series of the dashboard panels read from the Monitoring API, as for the foundation test; the
   console screenshots taken in parallel are not in the repository.
 
