@@ -28,13 +28,16 @@ describe('sessionFromDoc', () => {
 describe('quotaFromDoc', () => {
   const user = { limit: 20, used: 15, windowStart: ts(100_000) };
   it('counts what is left inside the current window and says when it ends', () => {
-    expect(quotaFromDoc(user, 130_000)).toEqual({ event: { type: 'quota', remaining: 5, limit: 20 }, resetAt: 100_000 + QUOTA_WINDOW_MS });
+    expect(quotaFromDoc(user, 130_000)).toEqual({
+      event: { type: 'quota', remaining: 5, limit: 20, resetAt: 100_000 + QUOTA_WINDOW_MS },
+      resetAt: 100_000 + QUOTA_WINDOW_MS,
+    });
   });
   it('gives the full limit once the window has ended', () => {
     expect(quotaFromDoc(user, 100_000 + QUOTA_WINDOW_MS)).toEqual({ event: { type: 'quota', remaining: 20, limit: 20 }, resetAt: null });
   });
   it('never goes below zero (override lowered under what was used)', () => {
-    expect(quotaFromDoc({ ...user, limit: 10 }, 110_000)?.event).toEqual({ type: 'quota', remaining: 0, limit: 10 });
+    expect(quotaFromDoc({ ...user, limit: 10 }, 110_000)?.event).toEqual({ type: 'quota', remaining: 0, limit: 10, resetAt: 100_000 + QUOTA_WINDOW_MS });
   });
   it('says nothing for a user who never drew', () => {
     expect(quotaFromDoc(undefined, 0)).toBeNull();

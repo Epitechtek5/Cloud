@@ -6,6 +6,7 @@ import { Controls, type StrokePhase } from './controls';
 import {
   clampViewport,
   inGrid,
+  prefetchMargin,
   screenToGrid,
   visibleTileRange,
   type Viewport,
@@ -15,7 +16,9 @@ import { CanvasTileSurface } from './surface';
 import { TileManager } from './tileManager';
 
 /** Tiles kept (and subscribed) beyond the visible ones, to hide loading while panning. */
-const PREFETCH_MARGIN = 1;
+const TILE_SETTLE_MS = 150;
+const TILE_GRACE_MS = 15_000;
+const MAX_PARKED_TILES = 64;
 
 export interface CanvasHooks {
   onSelect(pixel: PixelRef | null): void;
@@ -52,6 +55,9 @@ export class CanvasApp {
       () => new CanvasTileSurface(),
       () => this.requestDraw(),
       (d) => this.draw.onDelta(d),
+      // A zoom gesture opens the tiles of where it ends, not of every step (#175); a tile that leaves the view
+      // stays alive 15 s, so going back and forth reloads nothing.
+      { settleMs: TILE_SETTLE_MS, graceMs: TILE_GRACE_MS, maxParked: MAX_PARKED_TILES },
     );
     // Lives as long as the page, like the app itself. The tiles wait for its first snapshot: until then the
     // time of the last clear is unknown and a tile could replay the pixels it erased.
@@ -119,7 +125,8 @@ export class CanvasApp {
       this.lastStroke = null; // left the grid: do not draw a line across the gap
       return;
     }
-    this.draw.paint(strokePixels(phase === 'start' ? null : this.lastStroke, p, this.tools.size, this.tools.color));
+    const { width, height, color } = this.tools;
+    this.draw.paint(strokePixels(phase === 'start' ? null : this.lastStroke, p, width, height, color));
     this.lastStroke = p;
   }
 
@@ -137,7 +144,7 @@ export class CanvasApp {
 
   private setViewport(vp: Viewport): void {
     this.vp = clampViewport(vp);
-    this.tiles.setVisible(visibleTileRange(this.vp, PREFETCH_MARGIN));
+    this.tiles.setVisible(visibleTileRange(this.vp, prefetchMargin(this.vp.scale)));
     this.hooks.onViewportChange(this.vp);
     this.requestDraw();
   }
@@ -159,7 +166,7 @@ export class CanvasApp {
       vp: this.vp,
       getTile: (tx, ty) => this.tiles.get(tx, ty),
       pending: this.draw.pending.values(),
-      brush: this.tools.tool === 'brush' && this.hover ? { ...this.hover, size: this.tools.size } : null,
+      brush: this.tools.tool === 'brush' && this.hover ? { ...this.hover, width: this.tools.width, height: this.tools.height } : null,
       selection: this.selection,
       hover: this.hover,
     });

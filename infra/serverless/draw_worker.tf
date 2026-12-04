@@ -1,6 +1,6 @@
 # Draw worker (#65): the only writer of the grid. Consumes pixel.draw (push
 # subscription with retry and DLQ, pubsub.tf) from the web proxy and /draw,
-# applies the pause and the per-user rate limit in a Firestore transaction,
+# applies the pause and the per-user rate limit (optimistic concurrency, #180),
 # then publishes pixel.processed. Code in app/functions/src/draw, rules in
 # docs/data-model.md §6.
 
@@ -46,13 +46,17 @@ module "draw_worker" {
   invokers = [google_service_account.draw_push.member]
   # Within the 30 s ack deadline of pixel.draw.
   timeout_seconds = 25
-  # A brush burst scales out here; Firestore transactions keep each user's
-  # quota consistent across instances and across concurrent requests.
+  # A brush burst scales out here; the quota is written only if unchanged since
+  # read (lastUpdateTime precondition), which keeps each user's quota exact
+  # across instances and concurrent requests without any lock.
   # Each batch mostly waits on Firestore, so one instance handles several at
   # once (Cloud Run needs a full vCPU for concurrency > 1). 20 x 10 = 200
   # batches in flight: past that Cloud Run answers 429, which Pub/Sub counts as
   # a failed delivery attempt and, after 5, dead-letters a valid batch.
   max_instances = 20
+  # A cold start puts the first batches of a stroke 4 to 22 s late, past the
+  # front's 15 s ack: their pixels vanish, then come back. One warm instance.
+  min_instances = var.draw_worker_min_instances
   cpu           = "1"
   memory        = "512M"
   concurrency   = 10

@@ -55,7 +55,7 @@ Alternative : 512x512 (4 fois moins de listeners, rasters plus lourds). À valid
 Pour chaque tuile visible, le front :
 
 1. télécharge le raster et lit sa version `v` (chunk `Tile-Version` du PNG, le `t` du pixel le plus récent qu'il contient) ;
-2. ouvre un listener Firestore `pixels where tile == "tx_ty" and t > v orderBy t limit 65536`.
+2. ouvre un listener Firestore `pixels where tile == "tx_ty" and t > v orderBy t limit 10000`.
 
 Le premier résultat ne contient que les pixels plus récents que le raster, puis chaque écriture arrive en **delta** (temps
 réel, sans polling, C07 §3.3). Aucun pixel n'est perdu entre le raster et l'abonnement, puisque l'abonnement part de la
@@ -63,9 +63,12 @@ version exacte du raster.
 
 - **Index composite `(tile ASC, t ASC)`** : une égalité sur `tile` plus une inégalité sur `t` l'exige. Il est créé par
   Terraform (`google_firestore_index`), pas à la main depuis le lien d'erreur de la console.
-- **`limit(65536)`** : une tuile contient au plus `256 x 256 = 65 536` pixels, donc la requête d'une tuile n'atteint
-  jamais cette limite. Les règles refusent toute requête sans limite ou au-delà : quelqu'un qui interrogerait toute la
-  collection ne pourrait pas lire (et nous faire payer) plus de 65 536 documents par requête.
+- **`limit(10000)`** : c'est la plus grande limite que Firestore accepte sur ces requêtes (l'émulateur ne la vérifie
+  pas : avec `65536`, toutes les écoutes de tuiles échouaient en production, #178). Une tuile peut contenir
+  `256 x 256 = 65 536` pixels : quand un résultat est plein, les pixels plus récents sont hors de la fenêtre, donc le
+  front réécoute à partir du `t` le plus récent reçu (`t >= dernier`, un pixel de la même milliseconde arrive deux fois,
+  sans effet). Les règles refusent toute requête sans limite ou au-delà de 10 000 : quelqu'un qui interrogerait toute la
+  collection ne pourrait pas lire (et nous faire payer) plus de 10 000 documents par requête.
 - **Pas d'index simple sur `pixels.t`** : `t` ne fait que croître. Un index sur une valeur croissante envoie toutes les
   écritures au même endroit, ce qui plafonne la collection vers 500 écritures/s. Aucune requête n'utilise `t` seul,
   l'index est donc désactivé (`google_firestore_field`) ; l'index composite, lui, commence par `tile` et répartit la charge.
@@ -137,7 +140,7 @@ critère « quelques secondes » non tenu).
 
 ## 5. Cache
 
-- **Rasters** : `Cache-Control: public, max-age=60` servi par la fonction de lecture des tuiles, derrière le CDN du front
+- **Rasters** : `Cache-Control: public, max-age=10` servi par la fonction de lecture des tuiles, derrière le CDN du front
   (question A du contrat). Un raster un peu ancien n'est pas faux : les deltas `t > v` le complètent.
 - **Navigateur** (proposition pour l'adaptateur GCP) : fermer les listeners des tuiles qui sortent de l'écran et garder
   leur image en mémoire ; à leur retour, repartir de la version déjà connue plutôt que du raster.
@@ -148,10 +151,20 @@ critère « quelques secondes » non tenu).
 
 - **Dessins concurrents sur un même pixel** : dernier écrit gagne, avec l'ordre de `t` (horodatage serveur). Chaque
   pixel est son propre document, donc pas de verrou sur une tuile.
-- **Quota** (`users/{uid}`) : lu et incrémenté dans une transaction (mode `PESSIMISTIC` de la base), pour que deux lots
-  simultanés du même utilisateur ne dépassent pas sa limite.
-- **Pub/Sub livre « au moins une fois »** : le worker crée `processedBatches/{uid}_{batchId}` dans la même transaction
-  que le reste ; si le document existe déjà, le lot a déjà été appliqué et il est ignoré. La clé inclut `uid` : le
+- **Quota** (`users/{uid}`) : concurrence **optimiste**, sans transaction (#180). Le worker lit le quota sans verrou,
+  décide, puis l'écrit avec la précondition `lastUpdateTime` = la date lue (`create` si l'utilisateur n'a pas encore de
+  quota). Si un autre lot du même utilisateur l'a écrit entre-temps, l'écriture échoue en entier et le lot est décidé à
+  nouveau tout de suite, dans le même appel : deux lots simultanés ne dépassent jamais la limite, et aucun n'attend de
+  verrou. Avec une transaction (mode `PESSIMISTIC`), les lots d'un même trait s'attendaient jusqu'à ce que Firestore en
+  annule (`ABORTED: cross-transaction contention`), chaque annulation coûtant un retry Pub/Sub de 10 s ou plus.
+- **Deux écritures par lot** : (1) la **réservation**, petite et la seule qui peut entrer en conflit : le quota, le
+  marqueur (`state: "reserved"`, avec le résultat) et le rejet éventuel (`userEvents`) ; (2) **l'application**, sans
+  condition : les pixels acceptés et le marqueur passé à `"applied"`. Si la fonction meurt entre les deux, la relivraison
+  trouve le marqueur `reserved` et écrit les pixels : ils arrivent en retard, avec un horodatage serveur plus récent, et
+  peuvent alors recouvrir le pixel plus récent d'un autre joueur au même endroit (rare ; le quota reste compté une fois).
+- **Pub/Sub livre « au moins une fois »** : le worker crée `processedBatches/{uid}_{batchId}` dans la même écriture que
+  la réservation du quota ; si le document existe déjà, le lot a déjà été décidé : il n'est pas recompté, ses pixels
+  sont écrits s'il est encore `reserved`, et son résultat est rejoué. La clé inclut `uid` : le
   `batchId` est choisi par le client, il n'est unique que pour un même utilisateur (sinon le lot d'un utilisateur
   pourrait être pris pour celui d'un autre).
 - **TTL** : `processedBatches` et `userEvents` ont un champ `expireAt` (horodatage) que le worker remplit ; Firestore
@@ -163,7 +176,7 @@ critère « quelques secondes » non tenu).
 | | Navigateur (règles Firestore) | Workers et fonctions (IAM) |
 |---|---|---|
 | Écriture | **toujours refusée** | `roles/datastore.user` (niveau projet, déjà dans `DEPLOY_GRANTABLE_ROLES`) |
-| `pixels` | lecture si connecté, requêtes avec `limit <= 65536` | lecture/écriture selon le rôle |
+| `pixels` | lecture si connecté, requêtes avec `limit <= 10000` | lecture/écriture selon le rôle |
 | `session/state` | lecture si connecté | |
 | `users/{uid}`, `userEvents` | son propre document seulement | |
 | `processedBatches`, autres | rien | |

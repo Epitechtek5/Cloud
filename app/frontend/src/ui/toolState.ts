@@ -4,10 +4,13 @@ import type { Rgb } from '../contract';
 
 export type Tool = 'inspect' | 'brush';
 
-/** Current tool, brush size and color, shared by the toolbar and the canvas. */
+const clampBrush = (n: number): number => Math.min(MAX_BRUSH, Math.max(MIN_BRUSH, Math.round(n)));
+
+/** Current tool, brush size (width x height) and color, shared by the toolbar and the canvas. */
 export class ToolState {
   tool: Tool = 'inspect';
-  size = 3;
+  width = 3;
+  height = 3;
   color: Rgb = PALETTE[5]!;
   private listeners = new Set<() => void>();
 
@@ -15,9 +18,17 @@ export class ToolState {
     this.tool = t;
     this.emit();
   }
-  setSize(n: number): void {
-    this.size = Math.min(MAX_BRUSH, Math.max(MIN_BRUSH, Math.round(n)));
+  /** Both sides at once (keyboard `[` / `]`, tests). */
+  setSize(width: number, height = width): void {
+    this.width = clampBrush(width);
+    this.height = clampBrush(height);
     this.emit();
+  }
+  setWidth(n: number): void {
+    this.setSize(n, this.height);
+  }
+  setHeight(n: number): void {
+    this.setSize(this.width, n);
   }
   setColor(c: Rgb): void {
     this.color = c;
