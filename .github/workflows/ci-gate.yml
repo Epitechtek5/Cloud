@@ -41,79 +41,79 @@ jobs:
               - 'infra/serverless/tests/firestore-rules/**'
               - '.github/workflows/ci-firestore-rules.yml'
 
+      # In JavaScript through actions/github-script: the self-hosted runner
+      # image has no gh CLI (the bash version of this step looped on
+      # "gh: command not found" until its deadline).
       - name: Wait for the expected CI workflows
+        uses: actions/github-script@v7
         env:
-          GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha }}
           TERRAFORM: ${{ steps.changes.outputs.terraform }}
           FUNCTIONS: ${{ steps.changes.outputs.functions }}
           FRONTEND: ${{ steps.changes.outputs.frontend }}
           FIRESTORE_RULES: ${{ steps.changes.outputs.firestore_rules }}
-        run: |
-          # ci-security has no path filter, so it is always expected.
-          pending="ci-security.yml"
-          [ "$TERRAFORM" = "true" ] && pending="$pending ci-terraform.yml"
-          [ "$FUNCTIONS" = "true" ] && pending="$pending ci-functions.yml"
-          [ "$FRONTEND" = "true" ] && pending="$pending ci-frontend.yml"
-          [ "$FIRESTORE_RULES" = "true" ] && pending="$pending ci-firestore-rules.yml"
-          echo "Expected workflows: $pending"
+        with:
+          script: |
+            const env = process.env;
+            // ci-security has no path filter, so it is always expected.
+            let pending = ["ci-security.yml"];
+            if (env.TERRAFORM === "true") pending.push("ci-terraform.yml");
+            if (env.FUNCTIONS === "true") pending.push("ci-functions.yml");
+            if (env.FRONTEND === "true") pending.push("ci-frontend.yml");
+            if (env.FIRESTORE_RULES === "true") pending.push("ci-firestore-rules.yml");
+            core.info(`Expected workflows: ${pending.join(" ")}`);
 
-          # The workflow runs of the commit are found through its check runs,
-          # not through `gh run list --commit`: that filter reads a search
-          # index that can miss a commit entirely (it returned nothing for the
-          # head of the release PR #189, and the gate timed out on green runs).
-          # Each check run of GitHub Actions links to its workflow run, which
-          # is then read by id.
-          declare -A wf_of state_of   # run id -> workflow file, "status conclusion"
-          deadline=$((SECONDS + 2400))
-          failed=0
-          while [ -n "$pending" ]; do
-            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
-              --jq '.check_runs[] | select(.app.slug == "github-actions") | .details_url
-                    | capture("/actions/runs/(?<id>[0-9]+)/") | .id' | sort -un)
-            for id in $ids; do
-              # Read a run again only while it may still change the verdict.
-              if [ -n "${wf_of[$id]:-}" ]; then
-                case " $pending " in *" ${wf_of[$id]} "*) ;; *) continue ;; esac
-                [ "${state_of[$id]%% *}" = "completed" ] && continue
-              fi
-              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" \
-                --jq '"\(.path | split("/") | last) \(.event) \(.status) \(.conclusion)"') || continue
-              read -r wf event status conclusion <<< "$run"
-              if [ "$event" = "pull_request" ]; then
-                wf_of[$id]=$wf
-                state_of[$id]="$status $conclusion"
-              else
-                wf_of[$id]="-"
-              fi
-            done
+            // The workflow runs of the commit are found through its check runs,
+            // not through the runs list filtered on the commit: that filter reads
+            // a search index that can miss a commit entirely (it returned nothing
+            // for the head of the release PR #189, and the gate timed out on green
+            // runs). Each check run of GitHub Actions links to its workflow run,
+            // which is then read by id.
+            const runs = new Map(); // run id -> { wf, state: "status conclusion" }
+            const deadline = Date.now() + 2400 * 1000;
+            let failed = false;
+            while (pending.length > 0) {
+              const checks = await github.paginate(github.rest.checks.listForRef, {
+                ...context.repo, ref: env.SHA, per_page: 100,
+              });
+              const ids = [...new Set(checks
+                .filter((c) => c.app?.slug === "github-actions")
+                .map((c) => /\/actions\/runs\/(\d+)\//.exec(c.details_url ?? "")?.[1])
+                .filter(Boolean)
+                .map(Number))];
+              for (const id of ids) {
+                // Read a run again only while it may still change the verdict.
+                const known = runs.get(id);
+                if (known && (!pending.includes(known.wf) || known.state.startsWith("completed "))) continue;
+                let run;
+                try {
+                  ({ data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: id }));
+                } catch (err) {
+                  core.warning(`cannot read run ${id}: ${err.message}`);
+                  continue;
+                }
+                runs.set(id, run.event === "pull_request"
+                  ? { wf: run.path.split("/").pop(), state: `${run.status} ${run.conclusion}` }
+                  : { wf: "-", state: "" });
+              }
 
-            still=""
-            for wf in $pending; do
-              # The latest run of the workflow for this commit wins.
-              latest=0
-              for id in "${!wf_of[@]}"; do
-                if [ "${wf_of[$id]}" = "$wf" ] && [ "$id" -gt "$latest" ]; then
-                  latest=$id
-                fi
-              done
-              state=${state_of[$latest]:-}
-              case "$state" in
-                "completed success")
-                  echo "OK    $wf" ;;
-                completed\ *)
-                  echo "::error::$wf finished with '${state#completed }'"
-                  failed=1 ;;
-                *)
-                  still="$still $wf" ;;
-              esac
-            done
-            pending=${still# }
-            [ -z "$pending" ] && break
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::Timed out waiting for: $pending"
-              exit 1
-            fi
-            sleep 20
-          done
-          exit $failed
+              const still = [];
+              for (const wf of pending) {
+                // The latest run of the workflow for this commit wins.
+                const latest = Math.max(0, ...[...runs].filter(([, r]) => r.wf === wf).map(([id]) => id));
+                const state = runs.get(latest)?.state ?? "";
+                if (state === "completed success") core.info(`OK    ${wf}`);
+                else if (state.startsWith("completed ")) {
+                  core.error(`${wf} finished with '${state.slice("completed ".length)}'`);
+                  failed = true;
+                } else still.push(wf);
+              }
+              pending = still;
+              if (pending.length === 0) break;
+              if (Date.now() >= deadline) {
+                core.setFailed(`Timed out waiting for: ${pending.join(" ")}`);
+                return;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 20_000));
+            }
+            if (failed) core.setFailed("an expected CI workflow failed");
