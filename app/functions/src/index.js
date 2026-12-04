@@ -96,12 +96,19 @@ export function commandWorker(req, res) {
 }
 
 // Draw worker (#65), pushed by pixel.draw.sub: the only writer of the grid.
+// One store per instance: it groups the concurrent batches of one user into
+// one quota write (store.js), which a store per request could not do.
 let drawHandler;
 export function drawWorker(req, res) {
   if (!drawHandler) {
     const config = loadDrawConfig();
+    let store;
     drawHandler = createDrawWorker({
-      getStore: async () => createDrawStore(await getFirestore(), config),
+      getStore: async () => {
+        const db = await getFirestore();
+        // Checked after the await: two first requests still share one store.
+        return (store ??= createDrawStore(db, config));
+      },
       publisher: createPublisher({ source: DRAW_WORKER }),
       discord: createInteractionClient(),
     });
