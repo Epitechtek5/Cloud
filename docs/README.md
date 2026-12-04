@@ -57,7 +57,7 @@ documents: most are in `docs/`, and a few READMEs sit next to the code they desc
 | --- | --- |
 | [`defense.md`](defense.md) | Master runbook: order of the demo, who shows what, team checklist, rehearsal |
 | [`defense-functions.md`](defense-functions.md), [`defense-front.md`](defense-front.md) | Detailed runbooks of the functions and front parts |
-| `defense-infra.md` | Detailed runbook of the infra part (#83) |
+| [`defense-infra.md`](defense-infra.md) | Detailed runbook of the infra part (#83) |
 | [`architecture.md`](architecture.md) | The architecture diagram and how it is produced (icons: [`architecture/icons/README.md`](architecture/icons/README.md)) |
 
 ## Keeping the documentation true

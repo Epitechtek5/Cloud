@@ -74,12 +74,14 @@ front can take up to an hour to become active ([`docs/reproducibility.md`](docs/
 
 GitFlow, squash merges, signed commits, Conventional Commit titles (they feed semantic-release):
 
-1. A short-lived `feature/*` branch, a pull request into `dev`: `ci-gate` waits for the CI that applies (tests, audit,
-   Terraform validate and plans for both environments, gitleaks), and a review is required.
+1. A short-lived `feature/*` branch, a pull request into `dev`: the CI that applies runs (tests, audit, Terraform
+   validate and plans for both environments, gitleaks), but **no check is required on `dev`**: the gate there is the
+   review (1 approval, threads resolved), who sees a red CI before approving.
 2. Merge into `dev`: `deploy` builds the functions and the front once and applies them to **dev**.
-3. A release PR from `dev` into `main`; the merge makes `release` create the `vX.Y.Z` tag.
-4. The tag triggers `deploy` on **prd**, after approval by a required reviewer, then the smoke tests and the
-   architecture diagram are regenerated.
+3. A release PR from `dev` into `main`: it needs 2 approvals and the checks `ci-gate` and `only-dev` (the
+   `check-source-branch` workflow); the merge makes `release` create the `vX.Y.Z` tag.
+4. The tag triggers `deploy` on **prd**, after approval by a required reviewer. The smoke tests then run and the
+   architecture diagram is regenerated.
 
 Details: [`docs/ci/release.md`](docs/ci/release.md), [`docs/ci/branch-protection.md`](docs/ci/branch-protection.md).
 

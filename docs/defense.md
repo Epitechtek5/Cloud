@@ -11,7 +11,7 @@ written by the person who knows the code and can be run by anyone else:
 
 | Part | Runbook | Written by | Issue |
 | --- | --- | --- | --- |
-| Infrastructure: foundation, runners, pipeline, access | `defense-infra.md` | infra track | #83 |
+| Infrastructure: foundation, runners, pipeline, access | [`defense-infra.md`](defense-infra.md) | infra track | #83 |
 | Cloud functions: commands, workers, queues, observability | [`defense-functions.md`](defense-functions.md) | functions track | #84 |
 | Front: app on prd, edge security, front pipeline | [`defense-front.md`](defense-front.md) | front track | #85 |
 
@@ -20,17 +20,18 @@ known once prd is deployed. Replace the marker during the rehearsal and delete i
 
 ## Order of the demo
 
-It follows the six points of subject 5.3. The times are the ones of the track runbooks; the total must fit the slot,
-which is checked by the timed rehearsal (last section).
+It follows the six points of subject 5.3. The times are the ones of the track runbooks: about **42 minutes** in all
+(infra 15, functions 14, front 13, plus §6 of the infra runbook, 1 minute, on request). The total must fit the slot with
+room for questions, which is checked by the timed rehearsal (last section).
 
 | # | Subject 5.3 asks | What we show | Detail |
 | --- | --- | --- | --- |
-| 1 | From the IDE to production: PR, review, merge, release tag, deploy dev then prd, signed commits | a real PR with its checks and review, the `dev` deploy, the release PR into `main`, the tag, the `prd` deploy behind its required reviewers, the signatures (see [Signed commits](#signed-commits)) | front runbook §3 (≈ 2 min); pipeline table of [`infra.md`](infra.md); [`ci/release.md`](ci/release.md) |
-| 2 | Self-hosted runners up and used | Actions → *Runners*, a job log naming a runner of the scale set, the pod appearing for the job and disappearing after it | infra runbook; [`ci/self-hosted-runners.md`](ci/self-hosted-runners.md) |
+| 1 | From the IDE to production: PR, review, merge, release tag, deploy dev then prd, signed commits | a real PR with its checks and review, the `dev` deploy, the release PR into `main`, the tag, the `prd` deploy behind its required reviewers, the signatures (see [Signed commits](#signed-commits)) | [infra runbook](defense-infra.md) §1 (≈ 3 min), front runbook §3 (≈ 2 min); pipeline table of [`infra.md`](infra.md); [`ci/release.md`](ci/release.md) |
+| 2 | Self-hosted runners up and used | Actions → *Runners*, a job log naming a runner of the scale set, the pod appearing for the job and disappearing after it | [infra runbook](defense-infra.md) §2 (≈ 3 min); [`ci/self-hosted-runners.md`](ci/self-hosted-runners.md) |
 | 3 | The app live on **prd** | Discord commands (`/draw`, `/get`, `/snapshot`, `/admin …`), the web app and the Activity in real time, a large grid, the brush, the inspection of a pixel | functions runbook §1 (≈ 5 min), front runbook §1 (≈ 5 min) |
-| 4 | Scaling | runner **nodes** added then removed, serverless instances and queue backlog on the dashboards, under the load test | functions runbook §2 (≈ 3 min); nodes: the `runners-load` workflow and the [Cluster and runners dashboard](observability.md#cluster-and-runners-dashboard-72) (until the infra runbook of #83 lands); [`load-testing.md`](load-testing.md) |
-| 5 | Security: least privilege, private functions and buckets, secrets, HTTPS, WIF, Discord signature | a 401 on a bad Discord signature, no function callable without the gateway, private buckets and Firestore refusing a write, keyless CI with the isolation proof | functions runbook §3 (≈ 3 min), front runbook §2 (≈ 4 min), infra runbook; [`infra-security.md`](infra-security.md) |
-| 6 | Monitoring, logs, traces, one alert | follow one correlation id from the Discord command to the Firestore write, then trigger one alert and show it arrive | functions runbook §4 (≈ 3 min), front runbook §4 (≈ 2 min); [Alerting](observability.md#alerting-75), `scripts/test-alert-discord.sh` |
+| 4 | Scaling | runner **nodes** added then removed, serverless instances and queue backlog on the dashboards, under the load test | functions runbook §2 (≈ 3 min); nodes: [infra runbook](defense-infra.md) §3 (≈ 3 min, then a look 10 min later); the recorded runs and their evidence: [`load-testing.md`](load-testing.md#results) |
+| 5 | Security: least privilege, private functions and buckets, secrets, HTTPS, WIF, Discord signature | a 401 on a bad Discord signature, no function callable without the gateway, private buckets and Firestore refusing a write, keyless CI with the isolation proof | functions runbook §3 (≈ 3 min), front runbook §2 (≈ 4 min), [infra runbook](defense-infra.md) §4 (≈ 4 min); [`infra-security.md`](infra-security.md) |
+| 6 | Monitoring, logs, traces, one alert | follow one correlation id from the Discord command to the Firestore write, then trigger one alert and show it arrive | functions runbook §4 (≈ 3 min), front runbook §4 (≈ 2 min), [infra runbook](defense-infra.md) §5 (≈ 2 min); [Alerting](observability.md#alerting-75), `scripts/test-alert-discord.sh` |
 
 Between the points, keep the architecture diagram ([`architecture.md`](architecture.md)) at hand: the jury evaluates
 it, and it must match what is deployed.
