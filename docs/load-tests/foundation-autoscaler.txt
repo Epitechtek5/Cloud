@@ -1,0 +1,6 @@
+2026-12-04T12:54:15Z scale-up   runners-runners-4d77ae34 +1 node(s)
+2026-12-04T12:59:29Z scale-up   runners-runners-4d77ae34 +1 node(s)
+2026-12-04T13:20:39Z scale-down -runners-runners-4d77ae34-xw7k cpuRatio None
+2026-12-04T13:27:36Z scale-down -runners-runners-4d77ae34-mvh2 cpuRatio None
+2026-12-04T13:28:48Z scale-up   runners-runners-4d77ae34 +1 node(s)
+2026-12-04T13:28:49Z scale-up   runners-trusted-be897008 +1 node(s)

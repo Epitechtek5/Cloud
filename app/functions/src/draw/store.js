@@ -6,14 +6,22 @@
 //    state "reserved") and the rejected pixels (userEvents) in one small batched
 //    write. Optimistic concurrency (#180): the quota is written with the
 //    precondition "unchanged since read" (`lastUpdateTime`, or `create` for a
-//    user without quota yet). When another batch of the same user wrote it
-//    meanwhile, the write fails as a whole and the batch is decided again from a
-//    fresh read, at once, in the same call. Only these few documents can
-//    conflict, so a lost race is cheap. (A pessimistic transaction made the
-//    batches of one stroke wait on each other's lock until Firestore aborted
-//    them, and each abort cost a Pub/Sub retry of 10 s and more.)
+//    user without quota yet). When another instance wrote it meanwhile for a
+//    batch of the same user, the write fails as a whole and the batch is
+//    decided again from a fresh read, at once, in the same call. Only these few
+//    documents can conflict, so a lost race is cheap. (A pessimistic
+//    transaction made the batches of one stroke wait on each other's lock until
+//    Firestore aborted them, and each abort cost a Pub/Sub retry of 10 s and
+//    more.)
 // 2. Apply: the accepted pixels and the marker moved to "applied", in one
 //    unconditional batched write.
+//
+// The batches of one user that wait on the same instance are reserved together:
+// one read and one write decide the whole group, in order of arrival. Every
+// batch of a user writes the same users/{uid}, so the batches an instance runs
+// at once used to race each other on it: one account at about 50 batches a
+// second lost that race until its batches were dead-lettered (load test of
+// #195). Now only the instances race, and each race won reserves a group.
 //
 // The quota is exact: a batch reserves only if the quota it read is still the
 // current one. Between the two writes, the quota is spent but the pixels are not
@@ -42,7 +50,7 @@ const ALREADY_EXISTS = 6;
 // gRPC status of a write whose `lastUpdateTime` precondition no longer holds.
 const FAILED_PRECONDITION = 9;
 
-/** Attempts of one batch before giving the message back to Pub/Sub (each conflict means another batch went through). */
+/** Attempts of one group before giving its messages back to Pub/Sub (each conflict means another group went through). */
 export const MAX_WRITE_ATTEMPTS = 25;
 
 // State of a batch marker: quota reserved but pixels not written yet, or done. Markers written before #180 have no
@@ -60,7 +68,7 @@ export class QuotaConflict extends Error {
 
 /**
  * Runs `attempt` until it does not throw `QuotaConflict`, waiting a short random time between tries so that the
- * batches of one stroke stop colliding (full jitter, 5 ms doubling, capped at 200 ms). After `maxAttempts` the conflict
+ * instances that reserve for one user stop colliding (full jitter, 5 ms doubling, capped at 200 ms). After `maxAttempts` the conflict
  * is thrown: the worker answers an error and Pub/Sub retries the message later.
  */
 export async function retryOnConflict(attempt, { maxAttempts = MAX_WRITE_ATTEMPTS, sleep = defaultSleep, random = Math.random } = {}) {
@@ -75,6 +83,61 @@ export async function retryOnConflict(attempt, { maxAttempts = MAX_WRITE_ATTEMPT
 }
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Most batches reserved by one write: at most 2 writes each (marker, rejection) and the quota, far below the 500 writes
+ * of a commit. An instance runs 10 batches at once (draw_worker.tf), so a group stays below anyway.
+ */
+export const MAX_GROUP_BATCHES = 50;
+
+/**
+ * Runs `run(key, items)` one group at a time per key. An item that arrives while a group of its key runs waits, then
+ * goes in the next group with every other item that waited, in order of arrival, up to `maxGroup`. Items of
+ * different keys never wait on each other. A group never holds two items with the same `idOf`: the second waits for
+ * the next group. `run` returns one result per item, in order; when it throws, every item of the group gets the error.
+ * @returns {(key: string, item: any) => Promise<any>}
+ */
+export function groupByKey(run, { maxGroup = MAX_GROUP_BATCHES, idOf = (item) => item } = {}) {
+  const queues = new Map();
+
+  const takeGroup = (queue) => {
+    const group = [];
+    const ids = new Set();
+    for (let i = 0; i < queue.length && group.length < maxGroup; ) {
+      const id = idOf(queue[i].item);
+      if (ids.has(id)) {
+        i++;
+        continue;
+      }
+      ids.add(id);
+      group.push(...queue.splice(i, 1));
+    }
+    return group;
+  };
+
+  const drain = async (key, queue) => {
+    while (queue.length > 0) {
+      const group = takeGroup(queue);
+      try {
+        const results = await run(key, group.map((entry) => entry.item));
+        group.forEach((entry, i) => entry.resolve(results[i]));
+      } catch (err) {
+        for (const entry of group) entry.reject(err);
+      }
+    }
+    queues.delete(key);
+  };
+
+  return (key, item) =>
+    new Promise((resolve, reject) => {
+      const running = queues.get(key);
+      const queue = running ?? [];
+      queue.push({ item, resolve, reject });
+      if (running) return;
+      queues.set(key, queue);
+      drain(key, queue);
+    });
+}
 
 /**
  * Document id of a batch's marker and rejection: the client chooses `batchId`,
@@ -93,9 +156,93 @@ export function batchKey(uid, batchId) {
  * @param {number} options.defaultLimit  pixels per window without override
  * @param {number} options.windowMs
  * @param {() => number} [options.now]
+ * @param {object} [options.retry]  options of retryOnConflict (tests)
  */
 export function createDrawStore(db, { defaultLimit, windowMs, now = Date.now, retry = {} }) {
   const col = (name) => db.collection(name);
+  const markerOf = (uid, batchId) => col(COLLECTIONS.processedBatches).doc(batchKey(uid, batchId));
+
+  // Step 1 for a group of batches of one user: decide each one and reserve the quota of all in one write. Only this
+  // small write (quota, markers, rejections) can conflict, so a lost race costs a re-read and a few documents, not the
+  // pixels. Resolves, per batch, { outcome } or { marker } (decided already), with the attempts the group took.
+  const reserveGroup = async (uid, batches) => {
+    const { FieldValue, Timestamp } = await firestoreTypes();
+    const userRef = col(COLLECTIONS.users).doc(uid);
+    const markerRefs = batches.map((batch) => markerOf(uid, batch.batchId));
+    let attempts = 0;
+
+    const results = await retryOnConflict(async (attempt) => {
+      attempts = attempt;
+      // No lock: another instance may write the quota between this read and the commit below, which the
+      // precondition on users/{uid} then refuses.
+      const docs = await db.getAll(...markerRefs, db.doc(SESSION_STATE), userRef);
+      const [session, user] = docs.slice(batches.length);
+      const t = now();
+      const paused = session.exists && session.data().paused === true;
+      const userData = user.exists ? user.data() : {};
+      // The quota as each batch of the group finds it: the batches before it in the group spent theirs first.
+      let quotaSeen = { used: userData.used, windowStart: toMillis(userData.windowStart), override: userData.override };
+      let spent = null;
+
+      const write = db.batch();
+      const decided = batches.map((batch, i) => {
+        if (docs[i].exists) return { marker: docs[i] };
+        const decision = decideBatch({ pixels: batch.pixels, paused, user: quotaSeen, now: t, defaultLimit, windowMs });
+        const outcome = {
+          accepted: decision.accepted.map(toPixel),
+          rejected: decision.rejected.map(toPixel),
+          reason: decision.reason,
+          quota: decision.quota,
+        };
+        // Only a batch that consumes quota changes it (#169): one that gets nothing (paused, quota spent) leaves it as is.
+        if (decision.quota && decision.accepted.length > 0) {
+          spent = decision.quota;
+          quotaSeen = { ...quotaSeen, used: spent.used, windowStart: spent.windowStart };
+        }
+        if (decision.rejected.length > 0)
+          write.set(col(COLLECTIONS.userEvents).doc(batchKey(uid, batch.batchId)), {
+            uid,
+            type: "rejected",
+            reason: decision.reason,
+            batchId: batch.batchId,
+            pixels: outcome.rejected,
+            t: FieldValue.serverTimestamp(),
+            expireAt: Timestamp.fromMillis(t + USER_EVENT_TTL_MS),
+          });
+        write.create(markerRefs[i], {
+          uid,
+          outcome,
+          state: outcome.accepted.length > 0 ? RESERVED : APPLIED,
+          at: FieldValue.serverTimestamp(),
+          expireAt: Timestamp.fromMillis(t + BATCH_TTL_MS),
+        });
+        return { outcome };
+      });
+      if (decided.every((result) => result.marker)) return decided;
+
+      // The quota is written once, as the last batch that consumed some left it; a group that consumes nothing leaves
+      // users/{uid} untouched and cannot conflict on it.
+      if (spent) {
+        const quota = { limit: spent.limit, used: spent.used, windowStart: Timestamp.fromMillis(spent.windowStart) };
+        if (user.exists) write.update(userRef, quota, { lastUpdateTime: user.updateTime });
+        else write.create(userRef, quota);
+      }
+      try {
+        await write.commit();
+        return decided;
+      } catch (err) {
+        // FAILED_PRECONDITION: the quota changed since it was read. ALREADY_EXISTS: a document created here exists
+        // now, the marker of a batch (another delivery of it decided it meanwhile) or the user's first quota
+        // (another instance created it). The write failed as a whole: decide the group again from a fresh read, which
+        // replays the batches decided meanwhile.
+        if (err?.code === FAILED_PRECONDITION || err?.code === ALREADY_EXISTS) throw new QuotaConflict();
+        throw err;
+      }
+    }, retry);
+
+    return results.map((result) => ({ ...result, attempts, group: batches.length }));
+  };
+  const reserve = groupByKey(reserveGroup, { idOf: (batch) => batch.batchId });
 
   return {
     /**
@@ -103,10 +250,9 @@ export function createDrawStore(db, { defaultLimit, windowMs, now = Date.now, re
      * @returns {Promise<{ duplicate: boolean, accepted: object[], rejected: object[], reason: string|null, quota: object|null }>}
      */
     async applyBatch(batch) {
-      const { FieldValue, Timestamp } = await firestoreTypes();
+      const { FieldValue } = await firestoreTypes();
       const uid = batch.user.id;
-      const markerRef = col(COLLECTIONS.processedBatches).doc(batchKey(uid, batch.batchId));
-      const userRef = col(COLLECTIONS.users).doc(uid);
+      const markerRef = markerOf(uid, batch.batchId);
 
       // Step 2: the accepted pixels, with the marker moved to "applied". Unconditional, so it never conflicts.
       // Running it twice (a redelivery racing the first delivery) writes the same content again.
@@ -138,75 +284,13 @@ export function createDrawStore(db, { defaultLimit, windowMs, now = Date.now, re
         return { duplicate: true, ...outcome };
       };
 
-      // Step 1: decide and reserve the quota. Only this small write (quota, marker, rejection) can conflict, so a
-      // lost race costs a re-read and a few documents, not the pixels.
-      const reserved = await retryOnConflict(
-        (attempt) =>
-          firestoreSpan("reserve quota", async (span) => {
-            span.setAttribute("attempt", attempt);
-            // No lock: a batch of the same user may write the quota between this read and the commit below,
-            // which the precondition on users/{uid} then refuses.
-            const [marker, session, user] = await db.getAll(markerRef, db.doc(SESSION_STATE), userRef);
-            if (marker.exists) return { marker };
-
-            const t = now();
-            const userData = user.exists ? user.data() : {};
-            const decision = decideBatch({
-              pixels: batch.pixels,
-              paused: session.exists && session.data().paused === true,
-              user: { used: userData.used, windowStart: toMillis(userData.windowStart), override: userData.override },
-              now: t,
-              defaultLimit,
-              windowMs,
-            });
-            const outcome = {
-              accepted: decision.accepted.map(toPixel),
-              rejected: decision.rejected.map(toPixel),
-              reason: decision.reason,
-              quota: decision.quota,
-            };
-
-            const write = db.batch();
-            // Only a batch that consumes quota writes it (#169): one that gets nothing (paused, quota spent) changes
-            // nothing there and cannot conflict on it.
-            if (decision.quota && decision.accepted.length > 0) {
-              const quota = { limit: decision.quota.limit, used: decision.quota.used, windowStart: Timestamp.fromMillis(decision.quota.windowStart) };
-              if (user.exists) write.update(userRef, quota, { lastUpdateTime: user.updateTime });
-              else write.create(userRef, quota);
-            }
-            if (decision.rejected.length > 0)
-              write.set(col(COLLECTIONS.userEvents).doc(batchKey(uid, batch.batchId)), {
-                uid,
-                type: "rejected",
-                reason: decision.reason,
-                batchId: batch.batchId,
-                pixels: outcome.rejected,
-                t: FieldValue.serverTimestamp(),
-                expireAt: Timestamp.fromMillis(t + USER_EVENT_TTL_MS),
-              });
-            write.create(markerRef, {
-              uid,
-              outcome,
-              state: outcome.accepted.length > 0 ? RESERVED : APPLIED,
-              at: FieldValue.serverTimestamp(),
-              expireAt: Timestamp.fromMillis(t + BATCH_TTL_MS),
-            });
-
-            try {
-              await write.commit();
-              return { outcome };
-            } catch (err) {
-              if (err?.code === FAILED_PRECONDITION) throw new QuotaConflict();
-              if (err?.code !== ALREADY_EXISTS) throw err;
-              // Two documents are created: the marker (another delivery of this batch decided it meanwhile) or the
-              // user's first quota (another batch created it: decide again).
-              const decided = await markerRef.get();
-              if (decided.exists) return { marker: decided };
-              throw new QuotaConflict();
-            }
-          }),
-        retry,
-      );
+      // Step 1, with the batches of the same user waiting on this instance. The span covers the wait for the group.
+      const reserved = await firestoreSpan("reserve quota", async (span) => {
+        const result = await reserve(uid, batch);
+        span.setAttribute("attempt", result.attempts);
+        span.setAttribute("batches", result.group);
+        return result;
+      });
 
       if (reserved.marker) return replay(reserved.marker);
       await apply(reserved.outcome);
