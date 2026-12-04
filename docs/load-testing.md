@@ -50,7 +50,8 @@ Exactly what it loads:
   the writes, raise the limit of the test identities first.
 
 Scaling bounds the dashboard should show (from `infra/serverless/*.tf`): `draw-proxy` up to 10 instances,
-`draw-worker` up to 20 instances at concurrency 10.
+`draw-worker` up to 20 instances at concurrency 10. The worker keeps one warm instance (`draw_worker_min_instances = 1`
+on dev and prd, #187): its curve starts at 1, not at 0, and the first batches of a burst no longer wait for a cold start.
 
 ### Prerequisites
 
@@ -65,10 +66,10 @@ Scaling bounds the dashboard should show (from `infra/serverless/*.tf`): `draw-p
    identity in Discord:
 
    ```text
-   /admin ratelimit user:@member limit:1000
+   /admin ratelimit user:@member limit:10000
    ```
 
-   (1000 per minute is the maximum.) Put them back to the default afterwards (`limit:20`).
+   (100000 per minute is the maximum since #168; 10000 is plenty for the default run.) Put them back to the default afterwards (`limit:20`).
 3. **k6**: `brew install k6` (or the [official packages](https://grafana.com/docs/k6/latest/set-up/install-k6/)).
 4. The URL of the dev gateway: `terraform output gateway_url` of the `serverless` stack, or the `gateway_url` output
    in the deploy logs.
@@ -132,7 +133,24 @@ To fill in after a run (date, environment, who ran it, links or screenshots of t
 
 | Date | Jobs x duration | Peak runner pods | Peak nodes | Dispatch to first new node | End of jobs to minimum nodes | Dashboard capture |
 | --- | --- | --- | --- | --- | --- | --- |
-| _not run yet_ | | | | | | |
+| 2026-12-04, Raphael-Clenet, prd runners cluster | 6 jobs x 6 min ([run 47339368616](https://github.com/Epitechtek5/Cloud/actions/runs/47339368616), 14 min 30 s in all) | 4 running at most (the PR scale set cap), 3 pending at most | 3, the pool maximum, from 2 at dispatch | 5 s to the autoscaler decision (12:59:29 UTC), node created at 12:59:30, first runner pod running at about 13:00:30 | 6 min 45 s to the first node removal (decision 13:20:39), 14 min 21 s to the minimum (1 node at 13:28:15) | [`foundation-series.png`](load-tests/foundation-series.png) |
+
+How to read these numbers, and what they do not show:
+
+- The run started at 12:59:24 UTC with the pool already at **2 nodes**: a CI job of the team had triggered a scale-up at
+  12:54:15, before the test. So the test's own scale-up is **2 to 3 nodes**, and 3 is the
+  ceiling (`runners_max_nodes`). A cleaner curve from the minimum needs a run started when the pool is at 1 node and no
+  CI is running.
+- 6 jobs on a scale set capped at 4 runners: 4 ran at once, the other 2 waited for a runner (the "jobs pending" curve),
+  then ran when the first ones finished. That is the bound working, as designed.
+- The node that stays is the one hosting the listener of the trusted scale set (the autoscaler logs
+  `no.scale.down.node.pod.not.backed.by.controller` for it): the minimum of 1 is that node.
+- The scale-down was slower than the "about 10 idle minutes" expected: the first node left 6 min 45 s after the last
+  job (the autoscaler needs the node to be unneeded for a while), the second 7 min later.
+- The curves are the series of the dashboard panels, read from the Monitoring API (same metrics and aggregations; no secret involved). The node count is also sampled every 20 s from the Compute API
+  ([`foundation-nodes.csv`](load-tests/foundation-nodes.csv)); the autoscaler decisions of the window are in
+  [`foundation-autoscaler.txt`](load-tests/foundation-autoscaler.txt). The decisions at 13:28:48 are another CI run
+  asking for nodes after the test, not part of it.
 
 ### Application
 
