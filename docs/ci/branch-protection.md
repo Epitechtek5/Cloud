@@ -12,7 +12,7 @@ Keep the `filters` in `ci-gate.yml` in sync with the `paths` of each CI workflow
 | --- | --- | --- | --- | --- | --- |
 | `dev protection` | `dev` (default branch) | 1 approval, review threads resolved, squash only | none | signed commits, linear history, no deletion, no force push | organization admins (the `chore: merge main into dev` of a release) |
 | `main protection` | `main` | 2 approvals, last push approved by someone else, stale approvals dismissed, review threads resolved, squash only | `only-dev`, `ci-gate` | signed commits, no deletion, no force push, no creation | none |
-| `release-tags` | `v*` tags | | | creating, moving and deleting a tag is refused | the release GitHub App, repository admins and one user |
+| `release-tags` | `v*` tags | | | creating, moving and deleting a tag is refused | the release GitHub App, the repository Admin role, the account `Zeishy` ([`release.md`](release.md#tag-ruleset)) |
 
 `check-source-branch` (the `only-dev` check) restricts PRs to `main` to the `dev` branch. The `release` workflow
 pushes tags, not commits, to `main`, so it is not affected by these rules.
