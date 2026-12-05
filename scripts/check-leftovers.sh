@@ -20,7 +20,7 @@ set -uo pipefail
 PROJECT="${1:?project id required}"
 KEEP_ADDRESSES='^frontend$'
 KEEP_BUCKETS='-tfstate$'
-KEEP_SECRETS='^(discord-public-key|discord-bot-token|discord-oauth-client-secret|arc-github-app-id|arc-github-app-installation-id|arc-github-app-private-key)$'
+KEEP_SECRETS='^(discord-public-key|discord-bot-token|discord-oauth-client-secret|discord-alerts-webhook|arc-github-app-id|arc-github-app-installation-id|arc-github-app-private-key)$'
 
 leftovers=0
 errors=0
